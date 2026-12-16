@@ -18,10 +18,9 @@ import {
   FaSpinner,
   FaClock,
   FaMapMarkerAlt,
-  FaCheckCircle,
-  FaHourglassHalf,
   FaUsers,
-  FaChartLine
+  FaChartLine,
+  FaBars
 } from 'react-icons/fa';
 
 import { X, FileSpreadsheet, Image as ImageIcon } from 'lucide-react';
@@ -50,6 +49,7 @@ const createEmptyYearData = () => MONTH_NAMES.map(month => ({
 const DepartmentDashboard = () => {
   const { user, logout } = useContext(AuthContext);
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -91,7 +91,6 @@ const DepartmentDashboard = () => {
         API.get('departmental-reports/').catch(() => null),
       ]);
 
-      // 1. Calculate Exact Department Count (Department model)
       let deptsList = [];
       if (deptsRes?.data) {
         deptsList = Array.isArray(deptsRes.data) ? deptsRes.data : deptsRes.data.results || [];
@@ -100,26 +99,22 @@ const DepartmentDashboard = () => {
         ? deptsList.length 
         : (analyticsRes?.data?.total_departments || 0);
 
-      // 2. Parse Departmental Events
       let fetchedEvents = [];
       if (eventsRes?.data) {
         fetchedEvents = Array.isArray(eventsRes.data) ? eventsRes.data : eventsRes.data.results || [];
       }
-      setEventsList(fetchedEvents.slice(0, 5)); // Display top 5 upcoming
+      setEventsList(fetchedEvents.slice(0, 5));
 
-      // 3. Parse Departmental Meetings
       let meetingsList = [];
       if (meetingsRes?.data) {
         meetingsList = Array.isArray(meetingsRes.data) ? meetingsRes.data : meetingsRes.data.results || [];
       }
 
-      // 4. Parse Departmental Reports (DepartmentalReport model)
       let reportsList = [];
       if (reportsRes?.data) {
         reportsList = Array.isArray(reportsRes.data) ? reportsRes.data : reportsRes.data.results || [];
       }
 
-      // Set Updated KPI Cards
       setKpiStats({
         totalDepartments: actualDeptCount,
         upcomingEventsCount: analyticsRes?.data?.upcoming_events_count ?? fetchedEvents.length,
@@ -127,11 +122,9 @@ const DepartmentDashboard = () => {
         reportsSubmittedCount: analyticsRes?.data?.total_reports ?? reportsList.length,
       });
 
-      // 5. Construct 12-Month Bar Graph Dataset (Jan -> Dec)
       const fullYearData = createEmptyYearData();
 
       if (Array.isArray(analyticsRes?.data?.monthly_department_metrics) && analyticsRes.data.monthly_department_metrics.length > 0) {
-        // Merge API analytics response into 12-month array
         analyticsRes.data.monthly_department_metrics.forEach(item => {
           const index = fullYearData.findIndex(m => m.month.toLowerCase() === item.month?.toLowerCase());
           if (index !== -1) {
@@ -141,7 +134,6 @@ const DepartmentDashboard = () => {
           }
         });
       } else {
-        // Dynamically aggregate counts per month from fetched model lists
         fetchedEvents.forEach(evt => {
           const dStr = evt.start_date || evt.date;
           if (dStr) {
@@ -240,21 +232,47 @@ const DepartmentDashboard = () => {
   ];
 
   return (
-    <div className="flex h-screen bg-slate-100 font-['Plus_Jakarta_Sans',sans-serif] antialiased overflow-hidden select-none text-slate-800">
+    <div className="flex min-h-dvh lg:h-screen bg-slate-100 font-['Plus_Jakarta_Sans',sans-serif] antialiased overflow-x-hidden lg:overflow-hidden select-none text-slate-800">
       
+      {/* Mobile / Tablet Backdrop */}
+      {mobileOpen && (
+        <div
+          onClick={() => setMobileOpen(false)}
+          className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-[1px] lg:hidden"
+        />
+      )}
+
       {/* SIDEBAR NAVIGATION */}
       <DepartmentSidebar 
         activeTab={activeTab} 
         setActiveTab={setActiveTab} 
         onLogout={logout} 
         userRole={currentUserRole}
+        mobileOpen={mobileOpen}
+        setMobileOpen={setMobileOpen}
       />
 
       {/* MAIN WORKSPACE CONTAINER */}
-      <div className="flex-1 flex flex-col h-screen min-w-0 overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 min-h-dvh lg:h-screen lg:overflow-hidden">
         
+        {/* Mobile / Tablet Top Bar */}
+        <header className="lg:hidden sticky top-0 z-30 bg-[#020617] text-white px-4 py-3 flex items-center justify-between border-b border-slate-800 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            aria-label="Open navigation menu"
+            className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-emerald-400 font-extrabold text-xs uppercase tracking-wider cursor-pointer"
+          >
+            <FaBars className="w-4 h-4" />
+            <span>Menu</span>
+          </button>
+          <span className="text-xs font-black uppercase tracking-wider text-slate-200 truncate">
+            NEWLIFE <span className="text-emerald-400">CCIS</span>
+          </span>
+        </header>
+
         {/* WORKSPACE BODY */}
-        <main className="flex-1 p-5 overflow-hidden flex flex-col justify-between gap-4">
+        <main className="flex-1 p-3.5 sm:p-5 lg:overflow-y-auto flex flex-col justify-between gap-4">
           
           {/* Error Banner */}
           {error && (
@@ -266,184 +284,182 @@ const DepartmentDashboard = () => {
 
           {/* OVERVIEW & ANALYTICS TAB */}
           {activeTab === 'dashboard' && (
-            <div className="flex-1 flex flex-col justify-between gap-4 overflow-hidden">
+            <div className="flex-1 flex flex-col justify-between gap-4 lg:overflow-hidden">
               
-              {/* TIER 1: ENLARGED CHURCH CLERK KPI CARDS */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 shrink-0">
-                <StatCard 
-                  title="Active Departments" 
-                  value={loading ? '...' : kpiStats.totalDepartments} 
-                  icon={FaBuilding} 
-                  valueColor="text-emerald-600"
-                  iconBg="bg-emerald-500/10 text-emerald-600"s
-                />
-                <StatCard 
-                  title="Upcoming Events" 
-                  value={loading ? '...' : kpiStats.upcomingEventsCount} 
-                  icon={FaCalendarAlt} 
-                  valueColor="text-blue-600"
-                  iconBg="bg-blue-500/10 text-blue-600"
-                />
-                <StatCard 
-                  title="Meetings & Minutes Filed" 
-                  value={loading ? '...' : kpiStats.meetingsLoggedCount} 
-                  icon={FaUsers} 
-                  valueColor="text-purple-600"
-                  iconBg="bg-purple-500/10 text-purple-600"
-                />
-                <StatCard 
-                  title="Reports Submitted" 
-                  value={loading ? '...' : kpiStats.reportsSubmittedCount} 
-                  icon={FaFileAlt} 
-                  valueColor="text-amber-600"
-                  iconBg="bg-amber-500/10 text-amber-600"
-                />
-              </div>
+              {/* SECTION 1: ENLARGED CHURCH CLERK KPI CARDS */}
+              <section className="bg-white/90 p-3.5 sm:p-4 rounded-2xl border border-slate-200/90 shadow-2xs shrink-0">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <StatCard 
+                    title="Active Departments" 
+                    value={loading ? '...' : kpiStats.totalDepartments} 
+                    icon={FaBuilding} 
+                    valueColor="text-emerald-600"
+                    iconBg="bg-emerald-500/10 text-emerald-600"
+                  />
+                  <StatCard 
+                    title="Upcoming Events" 
+                    value={loading ? '...' : kpiStats.upcomingEventsCount} 
+                    icon={FaCalendarAlt} 
+                    valueColor="text-blue-600"
+                    iconBg="bg-blue-500/10 text-blue-600"
+                  />
+                  <StatCard 
+                    title="Meetings & Minutes Filed" 
+                    value={loading ? '...' : kpiStats.meetingsLoggedCount} 
+                    icon={FaUsers} 
+                    valueColor="text-purple-600"
+                    iconBg="bg-purple-500/10 text-purple-600"
+                  />
+                  <StatCard 
+                    title="Reports Submitted" 
+                    value={loading ? '...' : kpiStats.reportsSubmittedCount} 
+                    icon={FaFileAlt} 
+                    valueColor="text-amber-600"
+                    iconBg="bg-amber-500/10 text-amber-600"
+                  />
+                </div>
+              </section>
 
-              {/* TIER 2: ASYMMETRIC GRID (EVENTS & 12-MONTH ANALYTICS) */}
-              <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 flex-1 min-h-0">
-                
-                {/* UPCOMING DEPARTMENTAL EVENTS MODULE */}
-                <div className="lg:col-span-2 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col h-full min-h-0">
-                  <div className="flex items-center justify-between mb-3 shrink-0">
-                    <div>
-                      <h2 className="text-lg font-extrabold text-slate-900 tracking-tight">Upcoming Events</h2>
-                      
+              {/* SECTION 2: ASYMMETRIC GRID (EVENTS & 12-MONTH ANALYTICS) */}
+              <section className="bg-slate-200/65 p-3.5 sm:p-4 rounded-2xl border border-slate-300/75 flex-1 lg:min-h-0 flex flex-col">
+                <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 flex-1 lg:min-h-0">
+                  
+                  {/* UPCOMING DEPARTMENTAL EVENTS MODULE */}
+                  <div className="lg:col-span-2 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col h-full min-h-[260px] lg:min-h-0">
+                    <div className="flex items-center justify-between mb-3 shrink-0">
+                      <div>
+                        <h2 className="text-lg font-extrabold text-slate-900 tracking-tight">Upcoming Events</h2>
+                      </div>
+                      <span className="text-xs font-black text-emerald-800 bg-emerald-100/80 border border-emerald-300/60 px-3 py-1 rounded-lg uppercase tracking-wider">
+                        {eventsList.length} Scheduled
+                      </span>
                     </div>
-                    <span className="text-xs font-black text-emerald-800 bg-emerald-100/80 border border-emerald-300/60 px-3 py-1 rounded-lg uppercase tracking-wider">
-                      {eventsList.length} Scheduled
-                    </span>
+
+                    {/* Dynamic Events List */}
+                    <div className="space-y-2.5 overflow-y-auto pr-1 my-1 flex-1">
+                      {loading ? (
+                        <div className="h-full flex items-center justify-center">
+                          <FaSpinner className="animate-spin text-slate-400 w-6 h-6" />
+                        </div>
+                      ) : eventsList.length === 0 ? (
+                        <div className="h-full flex flex-col items-center justify-center text-center p-4">
+                          <FaCalendarAlt className="w-9 h-9 text-slate-300 mb-2" />
+                          <p className="text-sm font-bold text-slate-600">No scheduled activities</p>
+                        </div>
+                      ) : (
+                        eventsList.map((evt) => {
+                          const eventCategory = evt.department_name || evt.category || 'General';
+                          const eventDate = evt.start_date || evt.date || 'TBD';
+                          const eventTime = evt.start_time || evt.time || 'All Day';
+                          const eventLocation = evt.venue || evt.location || 'Main Sanctuary';
+
+                          return (
+                            <div 
+                              key={evt.id} 
+                              className="p-3 bg-slate-50 hover:bg-slate-100/90 rounded-xl border border-slate-200/80 transition flex items-center justify-between gap-3"
+                            >
+                              <div className="space-y-1 min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 bg-emerald-500/15 px-2 py-0.5 rounded border border-emerald-500/30">
+                                    {eventCategory}
+                                  </span>
+                                </div>
+                                <h4 className="text-sm font-extrabold text-slate-900 leading-snug truncate">{evt.title}</h4>
+                                <div className="flex items-center gap-3 text-xs text-slate-500 font-medium truncate">
+                                  <span className="flex items-center gap-1.5 shrink-0">
+                                    <FaCalendarAlt className="w-3 h-3 text-slate-400" /> {eventDate}
+                                  </span>
+                                  <span className="flex items-center gap-1.5 truncate">
+                                    <FaClock className="w-3 h-3 text-slate-400" /> {eventTime}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="text-right shrink-0">
+                                <p className="text-xs font-semibold text-slate-600 flex items-center gap-1 justify-end">
+                                  <FaMapMarkerAlt className="w-3 h-3 text-emerald-600" /> {eventLocation}
+                                </p>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between shrink-0">
+                      <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Clerk Desk Workflow</span>
+                      <button 
+                        onClick={() => setActiveTab('events')}
+                        className="text-xs font-extrabold text-emerald-700 hover:text-emerald-800 flex items-center gap-1.5 cursor-pointer transition"
+                      >
+                        View Full Calendar <FaArrowRight className="w-3 h-3" />
+                      </button>
+                    </div>
                   </div>
 
-                  {/* Dynamic Events List */}
-                  <div className="space-y-2.5 overflow-y-auto pr-1 my-1 flex-1">
-                    {loading ? (
-                      <div className="h-full flex items-center justify-center">
-                        <FaSpinner className="animate-spin text-slate-400 w-6 h-6" />
+                  {/* GRAPH MODULE: 12-MONTH DEPARTMENTAL FILINGS (JAN - DEC) */}
+                  <div className="lg:col-span-3 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col h-full min-h-[280px] lg:min-h-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2 shrink-0">
+                      <div>
+                        <h2 className="text-lg font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
+                          <FaChartLine className="text-emerald-600 w-5 h-5" /> Departmental Submissions & Activity
+                        </h2>
                       </div>
-                    ) : eventsList.length === 0 ? (
-                      <div className="h-full flex flex-col items-center justify-center text-center p-4">
-                        <FaCalendarAlt className="w-9 h-9 text-slate-300 mb-2" />
-                        <p className="text-sm font-bold text-slate-600">No scheduled activities</p>
-                        
-                      </div>
-                    ) : (
-                      eventsList.map((evt) => {
-                        const eventCategory = evt.department_name || evt.category || 'General';
-                        const eventDate = evt.start_date || evt.date || 'TBD';
-                        const eventTime = evt.start_time || evt.time || 'All Day';
-                        const eventLocation = evt.venue || evt.location || 'Main Sanctuary';
-                        const status = evt.status || 'PROPOSED';
 
-                        return (
-                          <div 
-                            key={evt.id} 
-                            className="p-3 bg-slate-50 hover:bg-slate-100/90 rounded-xl border border-slate-200/80 transition flex items-center justify-between gap-3"
+                      {/* Interactive Filter Toggle */}
+                      <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
+                        {['All', 'Events', 'Meetings', 'Reports'].map((filter) => (
+                          <button
+                            key={filter}
+                            onClick={() => setChartFilter(filter)}
+                            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer ${
+                              chartFilter === filter 
+                                ? 'bg-slate-950 text-white shadow-xs' 
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
                           >
-                            <div className="space-y-1 min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 bg-emerald-500/15 px-2 py-0.5 rounded border border-emerald-500/30">
-                                  {eventCategory}
-                                </span>
-                                
-                              </div>
-                              <h4 className="text-sm font-extrabold text-slate-900 leading-snug truncate">{evt.title}</h4>
-                              <div className="flex items-center gap-3 text-xs text-slate-500 font-medium truncate">
-                                <span className="flex items-center gap-1.5 shrink-0">
-                                  <FaCalendarAlt className="w-3 h-3 text-slate-400" /> {eventDate}
-                                </span>
-                                <span className="flex items-center gap-1.5 truncate">
-                                  <FaClock className="w-3 h-3 text-slate-400" /> {eventTime}
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className="text-right shrink-0">
-                              <p className="text-xs font-semibold text-slate-600 flex items-center gap-1 justify-end">
-                                <FaMapMarkerAlt className="w-3 h-3 text-emerald-600" /> {eventLocation}
-                              </p>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-
-                  <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between shrink-0">
-                    <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Clerk Desk Workflow</span>
-                    <button 
-                      onClick={() => setActiveTab('events')}
-                      className="text-xs font-extrabold text-emerald-700 hover:text-emerald-800 flex items-center gap-1.5 cursor-pointer transition"
-                    >
-                      View Full Calendar <FaArrowRight className="w-3 h-3" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* GRAPH MODULE: 12-MONTH DEPARTMENTAL FILINGS (JAN - DEC) */}
-                <div className="lg:col-span-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col h-full min-h-0">
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2 shrink-0">
-                    <div>
-                      <h2 className="text-lg font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
-                        <FaChartLine className="text-emerald-600 w-5 h-5" /> Departmental Submissions & Activity
-                      </h2>
-                      
-                    </div>
-
-                    {/* Interactive Filter Toggle */}
-                    <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
-                      {['All', 'Events', 'Meetings', 'Reports'].map((filter) => (
-                        <button
-                          key={filter}
-                          onClick={() => setChartFilter(filter)}
-                          className={`px-3 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer ${
-                            chartFilter === filter 
-                              ? 'bg-slate-950 text-white shadow-xs' 
-                              : 'text-slate-600 hover:text-slate-900'
-                          }`}
-                        >
-                          {filter}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="w-full flex-1 min-h-0 pt-2">
-                    {loading ? (
-                      <div className="h-full flex items-center justify-center">
-                        <FaSpinner className="animate-spin text-slate-400 w-7 h-7" />
+                            {filter}
+                          </button>
+                        ))}
                       </div>
-                    ) : (
-                      <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={departmentMetricsData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
-                          <XAxis dataKey="month" tickLine={false} tick={{ fill: '#475569', fontSize: 11, fontWeight: 600 }} />
-                          <YAxis allowDecimals={false} tickLine={false} tick={{ fill: '#475569', fontSize: 12, fontWeight: 600 }} />
-                          <Tooltip contentStyle={{ backgroundColor: '#020617', borderRadius: '12px', border: 'none', color: '#fff', fontSize: '12px', fontWeight: '500', padding: '10px 14px' }} />
-                          <Legend wrapperStyle={{ fontSize: '12px', fontWeight: 600, paddingTop: '8px' }} />
+                    </div>
 
-                          {(chartFilter === 'All' || chartFilter === 'Events') && (
-                            <Bar dataKey="Events" name="Events Conducted" fill="#10B981" radius={[4, 4, 0, 0]} />
-                          )}
-                          {(chartFilter === 'All' || chartFilter === 'Meetings') && (
-                            <Bar dataKey="Meetings" name="Meetings & Minutes Filed" fill="#8B5CF6" radius={[4, 4, 0, 0]} />
-                          )}
-                          {(chartFilter === 'All' || chartFilter === 'Reports') && (
-                            <Bar dataKey="Reports" name="Proposals & Reports" fill="#F59E0B" radius={[4, 4, 0, 0]} />
-                          )}
-                        </BarChart>
-                      </ResponsiveContainer>
-                    )}
+                    <div className="w-full flex-1 min-h-[240px] lg:min-h-0 pt-2">
+                      {loading ? (
+                        <div className="h-full flex items-center justify-center">
+                          <FaSpinner className="animate-spin text-slate-400 w-7 h-7" />
+                        </div>
+                      ) : (
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={departmentMetricsData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+                            <XAxis dataKey="month" tickLine={false} tick={{ fill: '#475569', fontSize: 11, fontWeight: 600 }} />
+                            <YAxis allowDecimals={false} tickLine={false} tick={{ fill: '#475569', fontSize: 12, fontWeight: 600 }} />
+                            <Tooltip contentStyle={{ backgroundColor: '#020617', borderRadius: '12px', border: 'none', color: '#fff', fontSize: '12px', fontWeight: '500', padding: '10px 14px' }} />
+                            <Legend wrapperStyle={{ fontSize: '12px', fontWeight: 600, paddingTop: '8px' }} />
+
+                            {(chartFilter === 'All' || chartFilter === 'Events') && (
+                              <Bar dataKey="Events" name="Events Conducted" fill="#10B981" radius={[4, 4, 0, 0]} />
+                            )}
+                            {(chartFilter === 'All' || chartFilter === 'Meetings') && (
+                              <Bar dataKey="Meetings" name="Meetings & Minutes Filed" fill="#8B5CF6" radius={[4, 4, 0, 0]} />
+                            )}
+                            {(chartFilter === 'All' || chartFilter === 'Reports') && (
+                              <Bar dataKey="Reports" name="Proposals & Reports" fill="#F59E0B" radius={[4, 4, 0, 0]} />
+                            )}
+                          </BarChart>
+                        </ResponsiveContainer>
+                      )}
+                    </div>
                   </div>
+
                 </div>
+              </section>
 
-              </div>
-
-              {/* TIER 3: OPERATIONS DIRECTORY SHORTCUTS (TALLER HEIGHT) */}
-              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs shrink-0">
+              {/* SECTION 3: OPERATIONS DIRECTORY SHORTCUTS */}
+              <section className="bg-emerald-50/65 p-4 sm:p-5 rounded-2xl border border-emerald-200/80 shadow-xs shrink-0">
                 <div className="mb-3.5 flex items-center justify-between">
                   <h2 className="text-xs font-black text-slate-900 uppercase tracking-wider">Departments Directory</h2>
-                  
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -453,10 +469,10 @@ const DepartmentDashboard = () => {
                       <div 
                         key={item.id} 
                         onClick={() => setActiveTab(item.targetTab)}
-                        className="bg-slate-50 p-5 min-h-[85px] rounded-xl border border-slate-200 flex items-center justify-between hover:border-emerald-500 hover:bg-emerald-50/20 transition cursor-pointer group"
+                        className="bg-white p-4 sm:p-5 min-h-[85px] rounded-xl border border-slate-200/90 flex items-center justify-between hover:border-emerald-500 hover:bg-emerald-50/20 transition cursor-pointer group"
                       >
-                        <div className="flex items-center gap-4 min-w-0">
-                          <div className={`w-12 h-12 rounded-xl ${item.color} flex items-center justify-center shrink-0 group-hover:bg-emerald-500 group-hover:text-white transition`}>
+                        <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                          <div className={`w-11 h-11 sm:w-12 sm:h-12 rounded-xl ${item.color} flex items-center justify-center shrink-0 group-hover:bg-emerald-500 group-hover:text-white transition`}>
                             <IconComponent className="w-5 h-5" />
                           </div>
                           <div className="min-w-0">
@@ -478,19 +494,19 @@ const DepartmentDashboard = () => {
                     );
                   })}
                 </div>
-              </div>
+              </section>
 
             </div>
           )}
 
           {/* WORKSPACE TAB MODULE ROUTING */}
           {activeTab === 'departments' ? (
-            <div className="flex-1 min-h-0 overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-xs p-5">
+            <div className="flex-1 min-h-0 overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-xs p-4 sm:p-5">
               <DepartmentPortal onRecordUpdated={fetchDepartmentAnalytics} />
             </div>
           ) : 
           activeTab === 'meetings' ? (
-            <div className="flex-1 min-h-0 overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-xs p-5">
+            <div className="flex-1 min-h-0 overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-xs p-4 sm:p-5">
               <Departmentalmeetings onRecordUpdated={fetchDepartmentAnalytics} />
             </div>
           ) : 
@@ -500,7 +516,7 @@ const DepartmentDashboard = () => {
             </div>
           ) : 
           activeTab === 'reports' ? (
-            <div className="flex-1 min-h-0 overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-xs p-5">
+            <div className="flex-1 min-h-0 overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-xs p-4 sm:p-5">
               <Reports onRecordUpdated={fetchDepartmentAnalytics} />
             </div>
           ) : 
@@ -531,7 +547,6 @@ const DepartmentDashboard = () => {
               </div>
               <div>
                 <h3 className="font-extrabold text-slate-900 text-lg tracking-tight">Upload Department Record</h3>
-                
               </div>
             </div>
 
@@ -588,12 +603,12 @@ const DepartmentDashboard = () => {
 // Enlarged KPI Stat Card Component (Taller Height & Darker/Bolder Title font)
 const StatCard = ({ title, value, icon: Icon, valueColor, iconBg }) => {
   return (
-    <div className="bg-white px-6 py-6 min-h-[130px] rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
+    <div className="bg-white px-5 sm:px-6 py-5 sm:py-6 min-h-[115px] sm:min-h-[130px] rounded-2xl border border-slate-200/90 shadow-xs flex items-center justify-between">
       <div>
         <p className="text-xs font-black uppercase text-slate-700 tracking-wider">{title}</p>
-        <h3 className={`text-3xl lg:text-4xl font-black ${valueColor} mt-1.5 tracking-tight`}>{value}</h3>
+        <h3 className={`text-2xl sm:text-3xl lg:text-4xl font-black ${valueColor} mt-1.5 tracking-tight`}>{value}</h3>
       </div>
-      <div className={`p-4 rounded-2xl ${iconBg}`}>
+      <div className={`p-3.5 sm:p-4 rounded-2xl ${iconBg}`}>
         <Icon className="w-6 h-6 lg:w-7 lg:h-7" />
       </div>
     </div>

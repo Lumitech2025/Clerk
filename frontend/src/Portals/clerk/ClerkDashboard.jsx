@@ -23,7 +23,8 @@ import {
   FaCalendarAlt,
   FaSpinner,
   FaFileAlt,
-  FaChevronDown
+  FaChevronDown,
+  FaBars
 } from 'react-icons/fa';
 
 import { 
@@ -43,6 +44,7 @@ const AVAILABLE_YEARS = [2026, 2025, 2024, 2023, 2022];
 const ClerkDashboard = () => {
   const { user, logout } = useContext(AuthContext);
   const [activeTab, setActiveTab] = useState('analytics');
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [transferFilter, setTransferFilter] = useState('All'); // 'All', 'In', 'Out'
@@ -96,7 +98,6 @@ const ClerkDashboard = () => {
           churchWorkersCount: data.total_church_workers || totalWorkers,
         });
 
-        // Parse monthly transfers if backend returns monthly breakdowns, or map across 12 months
         const monthlyTransfersIn = data.membership_transfers?.monthly_incoming || [0, 0, 0, 0, incomingCount || 5, 0, 0, 0, 0, 0, 0, 0];
         const monthlyTransfersOut = data.membership_transfers?.monthly_outgoing || [0, 0, 0, 0, outgoingCount || 0, 0, 0, 0, 0, 0, 0, 0];
 
@@ -112,7 +113,6 @@ const ClerkDashboard = () => {
           Baptisms: count
         })));
       } else {
-        // Fallback mock state with full 12-month breakdown
         setKpiStats({
           activeMembers: 7,
           baptismsYtd: selectedYear === 2026 ? 2 : 5,
@@ -164,7 +164,6 @@ const ClerkDashboard = () => {
     fetchClerkAnalytics();
   }, [fetchClerkAnalytics]);
 
-  // Dynamic Y-Axis scale limits
   const maxTransferVal = Math.max(
     ...transferData.map(d => Math.max(d.TransfersIn || 0, d.TransfersOut || 0)), 
     3
@@ -179,11 +178,19 @@ const ClerkDashboard = () => {
   ];
 
   return (
-    <div className="flex h-screen bg-[#EEF2F6] font-['Plus_Jakarta_Sans',sans-serif] antialiased overflow-hidden select-none">
+    <div className="flex min-h-dvh lg:h-screen bg-[#EEF2F6] font-['Plus_Jakarta_Sans',sans-serif] antialiased overflow-x-hidden lg:overflow-hidden select-none">
       
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta_Sans:wght@400;500;600;700;800;900&display=swap');
       `}</style>
+
+      {/* Mobile / Tablet Backdrop */}
+      {mobileOpen && (
+        <div
+          onClick={() => setMobileOpen(false)}
+          className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-[1px] lg:hidden"
+        />
+      )}
 
       {/* SIDEBAR */}
       <ClerkSidebar 
@@ -192,13 +199,31 @@ const ClerkDashboard = () => {
         onLogout={logout} 
         kpiStats={kpiStats}
         userRole={currentUserRole}
+        mobileOpen={mobileOpen}
+        setMobileOpen={setMobileOpen}
       />
 
       {/* MAIN WORKSPACE */}
-      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 min-h-dvh lg:h-screen lg:overflow-hidden">
         
+        {/* Mobile / Tablet Top Bar */}
+        <header className="lg:hidden sticky top-0 z-30 bg-[#020617] text-white px-4 py-3 flex items-center justify-between border-b border-slate-800 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            aria-label="Open navigation menu"
+            className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-emerald-400 font-extrabold text-xs uppercase tracking-wider cursor-pointer"
+          >
+            <FaBars className="w-4 h-4" />
+            <span>Menu</span>
+          </button>
+          <span className="text-xs font-black uppercase tracking-wider text-slate-200 truncate">
+            NEWLIFE <span className="text-emerald-400">CCIS</span>
+          </span>
+        </header>
+
         {/* Main Body */}
-        <main className="flex-1 overflow-y-auto p-5 space-y-4 flex flex-col justify-between">
+        <main className="flex-1 lg:overflow-y-auto p-3.5 sm:p-5 space-y-4 flex flex-col justify-between">
           
           {error && (
             <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 font-bold text-xs rounded-xl flex items-center justify-between">
@@ -210,176 +235,178 @@ const ClerkDashboard = () => {
           {/* OVERVIEW & ANALYTICS TAB */}
           {activeTab === 'analytics' && (
             <>
-              {/* KPI CARDS */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <StatCard 
-                  title="Total Active Members" 
-                  value={loading ? '...' : kpiStats.activeMembers.toLocaleString()} 
-                  icon={FaUsers} 
-                  valueColor="text-emerald-600"
-                  iconBg="bg-emerald-500/10 text-emerald-600"
-                />
-                <StatCard 
-                  title="Baptisms (YTD)" 
-                  value={loading ? '...' : kpiStats.baptismsYtd} 
-                  icon={FaWater} 
-                  valueColor="text-slate-900"
-                  iconBg="bg-blue-500/10 text-blue-600"
-                />
-                <StatCard 
-                  title="Departments" 
-                  value={loading ? '...' : kpiStats.departmentsCount} 
-                  icon={FaBuilding} 
-                  valueColor="text-indigo-600"
-                  iconBg="bg-indigo-500/10 text-indigo-600"
-                />
-                <StatCard 
-                  title="Church Workers" 
-                  value={loading ? '...' : kpiStats.churchWorkersCount} 
-                  icon={FaUserTie} 
-                  valueColor="text-violet-600"
-                  iconBg="bg-violet-500/10 text-violet-600"
-                />
-              </div>
-
-              {/* FULL-HEIGHT RESPONSIVE CHARTS */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1 items-stretch">
-                
-                {/* CHART 1: Membership Transfers */}
-                <div className="bg-white/95 p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col h-full">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4 shrink-0">
-                    <div>
-                      <h2 className="text-base font-extrabold text-slate-900 tracking-tight">Membership Transfers</h2>
-                      <p className="text-xs font-bold text-slate-500 mt-0.5">Incoming & Outgoing Summary</p>
-                    </div>
-
-                    <div className="flex items-center gap-1 bg-slate-100/90 p-1 rounded-xl border border-slate-200/80 self-start sm:self-auto">
-                      <button 
-                        onClick={() => setTransferFilter('All')}
-                        className={`px-3 py-1 text-xs font-extrabold rounded-lg transition cursor-pointer ${
-                          transferFilter === 'All' ? 'bg-slate-950 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        All
-                      </button>
-                      <button 
-                        onClick={() => setTransferFilter('In')}
-                        className={`px-3 py-1 text-xs font-extrabold rounded-lg transition cursor-pointer ${
-                          transferFilter === 'In' ? 'bg-emerald-500 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        Incoming
-                      </button>
-                      <button 
-                        onClick={() => setTransferFilter('Out')}
-                        className={`px-3 py-1 text-xs font-extrabold rounded-lg transition cursor-pointer ${
-                          transferFilter === 'Out' ? 'bg-amber-500 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        Outgoing
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Fully expanded chart wrapper with Jan-Dec XAxis */}
-                  <div className="flex-1 w-full min-h-[300px] h-full bg-slate-50/60 rounded-xl p-3 border border-slate-100 flex items-center justify-center">
-                    {loading ? (
-                      <FaSpinner className="animate-spin text-slate-400 w-6 h-6" />
-                    ) : (
-                      <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={transferData} margin={{ top: 20, right: 15, left: -20, bottom: 5 }}>
-                          <defs>
-                            <linearGradient id="gradTransIn" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="0%" stopColor="#10B981" stopOpacity={1}/>
-                              <stop offset="100%" stopColor="#059669" stopOpacity={0.85}/>
-                            </linearGradient>
-                            <linearGradient id="gradTransOut" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="0%" stopColor="#F59E0B" stopOpacity={1}/>
-                              <stop offset="100%" stopColor="#D97706" stopOpacity={0.85}/>
-                            </linearGradient>
-                          </defs>
-
-                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
-                          <XAxis dataKey="month" tickLine={false} tick={{ fill: '#475569', fontSize: 11, fontWeight: 800 }} />
-                          <YAxis 
-                            domain={[0, maxTransferVal]} 
-                            allowDecimals={false} 
-                            tickLine={false} 
-                            tick={{ fill: '#475569', fontSize: 11, fontWeight: 800 }} 
-                          />
-                          <Tooltip contentStyle={{ backgroundColor: '#020617', borderRadius: '12px', border: 'none', color: '#fff', fontSize: '12px', fontFamily: 'Plus Jakarta Sans, sans-serif' }} />
-                          <Legend wrapperStyle={{ paddingTop: '8px', fontSize: '12px', fontWeight: 800 }} />
-                          
-                          {(transferFilter === 'All' || transferFilter === 'In') && (
-                            <Bar dataKey="TransfersIn" name="Incoming" fill="url(#gradTransIn)" radius={[6, 6, 0, 0]} maxBarSize={28} />
-                          )}
-                          {(transferFilter === 'All' || transferFilter === 'Out') && (
-                            <Bar dataKey="TransfersOut" name="Outgoing" fill="url(#gradTransOut)" radius={[6, 6, 0, 0]} maxBarSize={28} />
-                          )}
-                        </BarChart>
-                      </ResponsiveContainer>
-                    )}
-                  </div>
+              {/* SECTION 1: KPI CARDS */}
+              <section className="bg-white/90 p-3.5 sm:p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <StatCard 
+                    title="Total Active Members" 
+                    value={loading ? '...' : kpiStats.activeMembers.toLocaleString()} 
+                    icon={FaUsers} 
+                    valueColor="text-emerald-600"
+                    iconBg="bg-emerald-500/10 text-emerald-600"
+                  />
+                  <StatCard 
+                    title="Baptisms (YTD)" 
+                    value={loading ? '...' : kpiStats.baptismsYtd} 
+                    icon={FaWater} 
+                    valueColor="text-slate-900"
+                    iconBg="bg-blue-500/10 text-blue-600"
+                  />
+                  <StatCard 
+                    title="Departments" 
+                    value={loading ? '...' : kpiStats.departmentsCount} 
+                    icon={FaBuilding} 
+                    valueColor="text-indigo-600"
+                    iconBg="bg-indigo-500/10 text-indigo-600"
+                  />
+                  <StatCard 
+                    title="Church Workers" 
+                    value={loading ? '...' : kpiStats.churchWorkersCount} 
+                    icon={FaUserTie} 
+                    valueColor="text-violet-600"
+                    iconBg="bg-violet-500/10 text-violet-600"
+                  />
                 </div>
+              </section>
 
-                {/* CHART 2: Baptism Trends */}
-                <div className="bg-white/95 p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col h-full">
-                  <div className="flex items-center justify-between mb-4 shrink-0">
-                    <div>
-                      <h2 className="text-base font-extrabold text-slate-900 tracking-tight">Baptism Trends</h2>
-                      <p className="text-xs font-bold text-slate-500 mt-0.5">Total Baptisms Recorded (Jan - Dec)</p>
+              {/* SECTION 2: FULL-HEIGHT RESPONSIVE CHARTS */}
+              <section className="bg-slate-200/65 p-3.5 sm:p-4 rounded-2xl border border-slate-300/75 flex-1 flex flex-col">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1 items-stretch">
+                  
+                  {/* CHART 1: Membership Transfers */}
+                  <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col h-full">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4 shrink-0">
+                      <div>
+                        <h2 className="text-base font-extrabold text-slate-900 tracking-tight">Membership Transfers</h2>
+                        <p className="text-xs font-bold text-slate-500 mt-0.5">Incoming & Outgoing Summary</p>
+                      </div>
+
+                      <div className="flex items-center gap-1 bg-slate-100/90 p-1 rounded-xl border border-slate-200/80 self-start sm:self-auto">
+                        <button 
+                          onClick={() => setTransferFilter('All')}
+                          className={`px-3 py-1 text-xs font-extrabold rounded-lg transition cursor-pointer ${
+                            transferFilter === 'All' ? 'bg-slate-950 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          All
+                        </button>
+                        <button 
+                          onClick={() => setTransferFilter('In')}
+                          className={`px-3 py-1 text-xs font-extrabold rounded-lg transition cursor-pointer ${
+                            transferFilter === 'In' ? 'bg-emerald-500 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Incoming
+                        </button>
+                        <button 
+                          onClick={() => setTransferFilter('Out')}
+                          className={`px-3 py-1 text-xs font-extrabold rounded-lg transition cursor-pointer ${
+                            transferFilter === 'Out' ? 'bg-amber-500 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Outgoing
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="relative flex items-center">
-                      <select 
-                        value={selectedYear}
-                        onChange={(e) => setSelectedYear(Number(e.target.value))}
-                        className="appearance-none text-xs font-extrabold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300/80 rounded-xl px-3.5 py-1.5 pr-8 cursor-pointer outline-none transition shadow-xs"
-                      >
-                        {AVAILABLE_YEARS.map((yr) => (
-                          <option key={yr} value={yr}>
-                            {yr} Yearly View
-                          </option>
-                        ))}
-                      </select>
-                      <FaChevronDown className="w-2.5 h-2.5 text-slate-600 absolute right-3 pointer-events-none" />
+                    <div className="flex-1 w-full min-h-[260px] sm:min-h-[300px] h-full bg-slate-50/60 rounded-xl p-2 sm:p-3 border border-slate-100 flex items-center justify-center">
+                      {loading ? (
+                        <FaSpinner className="animate-spin text-slate-400 w-6 h-6" />
+                      ) : (
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={transferData} margin={{ top: 20, right: 15, left: -20, bottom: 5 }}>
+                            <defs>
+                              <linearGradient id="gradTransIn" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor="#10B981" stopOpacity={1}/>
+                                <stop offset="100%" stopColor="#059669" stopOpacity={0.85}/>
+                              </linearGradient>
+                              <linearGradient id="gradTransOut" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor="#F59E0B" stopOpacity={1}/>
+                                <stop offset="100%" stopColor="#D97706" stopOpacity={0.85}/>
+                              </linearGradient>
+                            </defs>
+
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                            <XAxis dataKey="month" tickLine={false} tick={{ fill: '#475569', fontSize: 11, fontWeight: 800 }} />
+                            <YAxis 
+                              domain={[0, maxTransferVal]} 
+                              allowDecimals={false} 
+                              tickLine={false} 
+                              tick={{ fill: '#475569', fontSize: 11, fontWeight: 800 }} 
+                            />
+                            <Tooltip contentStyle={{ backgroundColor: '#020617', borderRadius: '12px', border: 'none', color: '#fff', fontSize: '12px', fontFamily: 'Plus Jakarta Sans, sans-serif' }} />
+                            <Legend wrapperStyle={{ paddingTop: '8px', fontSize: '12px', fontWeight: 800 }} />
+                            
+                            {(transferFilter === 'All' || transferFilter === 'In') && (
+                              <Bar dataKey="TransfersIn" name="Incoming" fill="url(#gradTransIn)" radius={[6, 6, 0, 0]} maxBarSize={28} />
+                            )}
+                            {(transferFilter === 'All' || transferFilter === 'Out') && (
+                              <Bar dataKey="TransfersOut" name="Outgoing" fill="url(#gradTransOut)" radius={[6, 6, 0, 0]} maxBarSize={28} />
+                            )}
+                          </BarChart>
+                        </ResponsiveContainer>
+                      )}
                     </div>
                   </div>
 
-                  {/* Fully expanded chart wrapper */}
-                  <div className="flex-1 w-full min-h-[300px] h-full bg-slate-50/60 rounded-xl p-3 border border-slate-100 flex items-center justify-center">
-                    {loading ? (
-                      <FaSpinner className="animate-spin text-slate-400 w-6 h-6" />
-                    ) : (
-                      <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={baptismData} margin={{ top: 20, right: 15, left: -20, bottom: 5 }}>
-                          <defs>
-                            <linearGradient id="gradBaptism" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="0%" stopColor="#3B82F6" stopOpacity={1}/>
-                              <stop offset="100%" stopColor="#2563EB" stopOpacity={0.85}/>
-                            </linearGradient>
-                          </defs>
+                  {/* CHART 2: Baptism Trends */}
+                  <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col h-full">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4 shrink-0">
+                      <div>
+                        <h2 className="text-base font-extrabold text-slate-900 tracking-tight">Baptism Trends</h2>
+                        <p className="text-xs font-bold text-slate-500 mt-0.5">Total Baptisms Recorded (Jan - Dec)</p>
+                      </div>
 
-                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
-                          <XAxis dataKey="month" tickLine={false} tick={{ fill: '#475569', fontSize: 11, fontWeight: 800 }} />
-                          <YAxis 
-                            domain={[0, maxBaptismVal]} 
-                            allowDecimals={false} 
-                            tickLine={false} 
-                            tick={{ fill: '#475569', fontSize: 11, fontWeight: 800 }} 
-                          />
-                          <Tooltip contentStyle={{ backgroundColor: '#020617', borderRadius: '12px', border: 'none', color: '#fff', fontSize: '12px', fontFamily: 'Plus Jakarta Sans, sans-serif' }} />
-                          <Bar dataKey="Baptisms" name="Baptisms" fill="url(#gradBaptism)" radius={[6, 6, 0, 0]} maxBarSize={28} />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    )}
+                      <div className="relative flex items-center self-start sm:self-auto">
+                        <select 
+                          value={selectedYear}
+                          onChange={(e) => setSelectedYear(Number(e.target.value))}
+                          className="appearance-none text-xs font-extrabold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300/80 rounded-xl px-3.5 py-1.5 pr-8 cursor-pointer outline-none transition shadow-xs"
+                        >
+                          {AVAILABLE_YEARS.map((yr) => (
+                            <option key={yr} value={yr}>
+                              {yr} Yearly View
+                            </option>
+                          ))}
+                        </select>
+                        <FaChevronDown className="w-2.5 h-2.5 text-slate-600 absolute right-3 pointer-events-none" />
+                      </div>
+                    </div>
+
+                    <div className="flex-1 w-full min-h-[260px] sm:min-h-[300px] h-full bg-slate-50/60 rounded-xl p-2 sm:p-3 border border-slate-100 flex items-center justify-center">
+                      {loading ? (
+                        <FaSpinner className="animate-spin text-slate-400 w-6 h-6" />
+                      ) : (
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={baptismData} margin={{ top: 20, right: 15, left: -20, bottom: 5 }}>
+                            <defs>
+                              <linearGradient id="gradBaptism" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor="#3B82F6" stopOpacity={1}/>
+                                <stop offset="100%" stopColor="#2563EB" stopOpacity={0.85}/>
+                              </linearGradient>
+                            </defs>
+
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                            <XAxis dataKey="month" tickLine={false} tick={{ fill: '#475569', fontSize: 11, fontWeight: 800 }} />
+                            <YAxis 
+                              domain={[0, maxBaptismVal]} 
+                              allowDecimals={false} 
+                              tickLine={false} 
+                              tick={{ fill: '#475569', fontSize: 11, fontWeight: 800 }} 
+                            />
+                            <Tooltip contentStyle={{ backgroundColor: '#020617', borderRadius: '12px', border: 'none', color: '#fff', fontSize: '12px', fontFamily: 'Plus Jakarta Sans, sans-serif' }} />
+                            <Bar dataKey="Baptisms" name="Baptisms" fill="url(#gradBaptism)" radius={[6, 6, 0, 0]} maxBarSize={28} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      )}
+                    </div>
                   </div>
+
                 </div>
+              </section>
 
-              </div>
-
-              {/* ARCHIVE & NAVIGATION TILES */}
-              <div className="bg-white/95 p-5 rounded-2xl border border-slate-200/80 shadow-xs shrink-0">
+              {/* SECTION 3: ARCHIVE & NAVIGATION TILES */}
+              <section className="bg-emerald-50/65 p-4 sm:p-5 rounded-2xl border border-emerald-200/80 shadow-xs shrink-0">
                 <div className="mb-2.5">
                   <h2 className="text-base font-extrabold text-slate-900 tracking-tight">Archive & Quick Module Shortcuts</h2>
                 </div>
@@ -389,7 +416,7 @@ const ClerkDashboard = () => {
                     <div 
                       key={item.id} 
                       onClick={() => setActiveTab(item.targetTab)}
-                      className="bg-slate-50/80 p-3.5 rounded-xl border border-slate-200/90 flex flex-col justify-between hover:border-emerald-500 hover:shadow-xs transition duration-200 cursor-pointer group"
+                      className="bg-white p-3.5 rounded-xl border border-slate-200/90 flex flex-col justify-between hover:border-emerald-500 hover:shadow-xs transition duration-200 cursor-pointer group"
                     >
                       <div>
                         <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center mb-2.5 group-hover:bg-emerald-500 group-hover:text-white transition">
@@ -416,7 +443,7 @@ const ClerkDashboard = () => {
                     </div>
                   ))}
                 </div>
-              </div>
+              </section>
             </>
           )}
 
@@ -441,12 +468,12 @@ const ClerkDashboard = () => {
 // Custom KPI Stat Card Component
 const StatCard = ({ title, value, icon: Icon, valueColor, iconBg }) => {
   return (
-    <div className="bg-white/95 py-5 px-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between min-h-[125px]">
+    <div className="bg-white/95 py-4 sm:py-5 px-4 sm:px-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between min-h-[110px] sm:min-h-[125px]">
       <div>
         <p className="text-xs font-black uppercase text-slate-700 tracking-wider">{title}</p>
-        <h3 className={`text-3xl xl:text-4xl font-black ${valueColor} mt-1.5 tracking-tight`}>{value}</h3>
+        <h3 className={`text-2xl sm:text-3xl xl:text-4xl font-black ${valueColor} mt-1.5 tracking-tight`}>{value}</h3>
       </div>
-      <div className={`p-4 rounded-2xl ${iconBg}`}>
+      <div className={`p-3.5 sm:p-4 rounded-2xl ${iconBg}`}>
         <Icon className="w-6 h-6 xl:w-7 xl:h-7" />
       </div>
     </div>
