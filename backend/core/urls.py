@@ -5,7 +5,7 @@ from .views import (
     DepartmentViewSet, ChurchWorkerViewSet, DepartmentalReportViewSet, BulletinViewSet, 
     MeetingViewSet, MeetingAttendanceViewSet, AttendanceSheetUploadViewSet, 
     MemberRecordViewSet, DashboardAnalyticsViewSet, WeddingNotificationViewSet, HolyCommunionViewSet, EventViewSet, DepartmentalEventViewSet, 
-    DepartmentalMeetingAttendanceViewSet, DepartmentalMeetingViewSet
+    DepartmentalMeetingAttendanceViewSet, DepartmentalMeetingViewSet, TransferRequestViewSet
 )
 
 router = DefaultRouter()
@@ -27,6 +27,7 @@ router.register(r'events', EventViewSet, basename='event')
 router.register(r'departmental-events', DepartmentalEventViewSet, basename='departmental-event')
 router.register(r'departmental-meetings', DepartmentalMeetingViewSet, basename='departmental-meeting')
 router.register(r'departmental-meeting-attendances', DepartmentalMeetingAttendanceViewSet, basename='departmental-meeting-attendance')
+router.register(r'transfers', TransferRequestViewSet, basename='transfer-request')
 
 urlpatterns = [
     path('', include(router.urls)),

@@ -120,10 +120,15 @@ class BaptismAdmin(admin.ModelAdmin):
         ('Documents & Attachments', {
             'fields': ('baptism_info_form', 'baptism_card', 'cbm_minutes_doc')
         }),
-        ('Status & Metadata', {
+        ('Status & System Metadata', {
             'fields': ('status', 'certificate_collected_at', 'member_profile', 'created_by')
         }),
     )
+
+    def save_model(self, request, obj, form, change):
+        if not change or not obj.created_by:
+            obj.created_by = request.user
+        super().save_model(request, obj, form, change)
 
 
 @admin.register(ChildDedication)
@@ -139,9 +144,18 @@ class ChildDedicationAdmin(admin.ModelAdmin):
         'status',
     )
     list_filter = ('status', 'dedication_date', 'officiating_pastor')
-    search_fields = ('child_name', 'father_name', 'mother_name', 'phone', 'email')
+    search_fields = ('child_name', 'father_name', 'mother_name', 'phone', 'email', 'residence')
     ordering = ('-dedication_date',)
     list_editable = ('status',)
+
+    fieldsets = (
+        ('Child Details', {
+            'fields': ('child_name', 'dob', 'dedication_date', 'officiating_pastor', 'status')
+        }),
+        ('Parent Details', {
+            'fields': ('father_name', 'mother_name', 'phone', 'email', 'residence', 'occupation',  )
+        }),
+    )
 
 
 @admin.register(Department)

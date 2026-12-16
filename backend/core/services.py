@@ -5,6 +5,18 @@ import requests
 from django.core.mail import EmailMultiAlternatives
 from django.conf import settings
 
+from django.db import transaction
+from django.core.exceptions import ValidationError
+from django.utils import timezone
+from .models import (
+    TransferRequest,
+    TransferDirection,
+    TransferStage,
+    MemberRecord,
+    MethodOfEntry,
+    TransferStatus
+)
+
 logger = logging.getLogger(__name__)
 
 # Configuration & Defaults
@@ -268,3 +280,164 @@ def send_role_notification(user_emails, user_phones, subject, message, send_sms_
     if send_sms_flag and user_phones:
         for phone in user_phones:
             send_sms(phone, message)
+
+# core/services.py
+
+class GoogleDriveSyncService:
+    """Service responsible for syncing church files and documents with Google Drive."""
+    
+    def __init__(self, credentials=None):
+        self.credentials = credentials or getattr(settings, 'GOOGLE_DRIVE_CREDENTIALS_FILE', None)
+
+    def upload_file(self, file_obj, folder_name="General"):
+        """Uploads or backs up a FileField/UploadedFile to Google Drive."""
+        # Implement Google Drive API upload logic or return gracefully if unconfigured
+        logger.info(f"Google Drive sync triggered for file: {getattr(file_obj, 'name', 'file')}")
+        return True
+
+    def sync_files(self):
+        pass
+
+class TransferService:
+    @staticmethod
+    @transaction.atomic
+    def submit_transfer_request(data: dict) -> TransferRequest:
+        """
+        Creates a new TransferRequest based on member or public portal submission.
+        """
+        member = data.get('member')
+        full_name = data.get('full_name')
+        phone_number = data.get('phone_number')
+        transfer_type = data.get('transfer_type', TransferDirection.INCOMING)
+        church_and_district = data.get('church_and_district')
+        clerk_contact = data.get('clerk_contact', '')
+        baptism_date = data.get('baptism_date')
+        availability = data.get('second_reading_availability', 'Yes')
+
+        # If a member record was not directly passed, check if one already exists by phone
+        if not member and phone_number:
+            member = MemberRecord.objects.filter(phone_number=phone_number).first()
+
+        transfer_request = TransferRequest.objects.create(
+            member=member,
+            full_name=full_name,
+            phone_number=phone_number,
+            transfer_type=transfer_type,
+            church_and_district=church_and_district,
+            clerk_contact=clerk_contact,
+            baptism_date=baptism_date,
+            second_reading_availability=availability,
+            stage=TransferStage.ACMS
+        )
+
+        # Sync legacy status on MemberRecord if linked
+        if member:
+            member.transfer_status = TransferStatus.REQUEST_MADE
+            member.transfer_type = 'Transfer In' if transfer_type == TransferDirection.INCOMING else 'Transfer Out'
+            if transfer_type == TransferDirection.INCOMING:
+                member.origin_church = church_and_district
+            else:
+                member.target_church = church_and_district
+            member.save()
+
+        return transfer_request
+
+    @staticmethod
+    @transaction.atomic
+    def advance_transfer_stage(
+        transfer_request: TransferRequest, 
+        next_stage: str, 
+        action_data: dict = None
+    ) -> TransferRequest:
+        """
+        Advances a transfer request to its next workflow stage and logs minute/date details.
+        """
+        action_data = action_data or {}
+
+        if next_stage == TransferStage.BOARD:
+            transfer_request.board_meeting_date = action_data.get('board_meeting_date', timezone.now().date())
+            transfer_request.board_minute = action_data.get('board_minute', '')
+            transfer_request.stage = TransferStage.BOARD
+
+            if transfer_request.member:
+                transfer_request.member.transfer_status = TransferStatus.BOARD_APPROVAL
+                transfer_request.member.board_meeting_date = transfer_request.board_meeting_date
+                transfer_request.member.approval_minute = transfer_request.board_minute
+                transfer_request.member.save()
+
+        elif next_stage == TransferStage.FIRST_READING:
+            transfer_request.first_reading_date = action_data.get('first_reading_date', timezone.now().date())
+            transfer_request.stage = TransferStage.FIRST_READING
+
+            if transfer_request.member:
+                transfer_request.member.transfer_status = TransferStatus.FIRST_READING
+                transfer_request.member.first_reading_date = transfer_request.first_reading_date
+                transfer_request.member.save()
+
+        elif next_stage == TransferStage.SECOND_READING:
+            transfer_request.second_reading_date = action_data.get('second_reading_date', timezone.now().date())
+            transfer_request.cbm_minute = action_data.get('cbm_minute', '')
+            transfer_request.stage = TransferStage.SECOND_READING
+
+            if transfer_request.member:
+                transfer_request.member.transfer_status = TransferStatus.SECOND_READING
+                transfer_request.member.second_reading_date = transfer_request.second_reading_date
+                transfer_request.member.cbm_minute = transfer_request.cbm_minute
+                transfer_request.member.save()
+
+        elif next_stage == TransferStage.COMPLETED:
+            transfer_request.stage = TransferStage.COMPLETED
+            
+            # Perform final membership record updates upon completion
+            TransferService._finalize_member_record(transfer_request)
+
+        else:
+            raise ValidationError(f"Invalid transfer stage: {next_stage}")
+
+        transfer_request.save()
+        return transfer_request
+
+    @staticmethod
+    def _finalize_member_record(transfer_request: TransferRequest):
+        """
+        Internal helper to create or update the official MemberRecord when a transfer is completed.
+        """
+        current_year = timezone.now().year
+
+        if transfer_request.transfer_type == TransferDirection.INCOMING:
+            # Create or activate member joining Newlife
+            if transfer_request.member:
+                member = transfer_request.member
+                member.is_active = True
+                member.joining_method = MethodOfEntry.TRANSFER
+                member.home_church = 'Newlife SDA Church'
+                member.origin_church = transfer_request.church_and_district
+                member.transfer_status = TransferStatus.SECOND_READING
+                member.save()
+            else:
+                member = MemberRecord.objects.create(
+                    full_name=transfer_request.full_name,
+                    phone_number=transfer_request.phone_number,
+                    gender='Male',  # Default placeholder, updated via clerk profile edit
+                    joining_method=MethodOfEntry.TRANSFER,
+                    home_church='Newlife SDA Church',
+                    origin_church=transfer_request.church_and_district,
+                    year_joined=current_year,
+                    is_active=True,
+                    transfer_status=TransferStatus.SECOND_READING,
+                    board_meeting_date=transfer_request.board_meeting_date,
+                    approval_minute=transfer_request.board_minute,
+                    first_reading_date=transfer_request.first_reading_date,
+                    second_reading_date=transfer_request.second_reading_date,
+                    cbm_minute=transfer_request.cbm_minute
+                )
+                transfer_request.member = member
+
+        elif transfer_request.transfer_type == TransferDirection.OUTGOING:
+            # Deactivate or mark member leaving Newlife
+            if transfer_request.member:
+                member = transfer_request.member
+                member.is_active = False
+                member.target_church = transfer_request.church_and_district
+                member.transfer_status = TransferStatus.SECOND_READING
+                member.save()

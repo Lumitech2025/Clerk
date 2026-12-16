@@ -1,3 +1,5 @@
+from fileinput import filename
+
 from django.db import models
 from django.conf import settings
 from django.core.validators import RegexValidator
@@ -51,13 +53,18 @@ class BaptismRecord(models.Model):
     baptism_date = models.DateField()
     place_of_baptism = models.CharField(max_length=255, default="Newlife Main Sanctuary")
 
-    # Document Uploads
+    # Document Uploads & Minutes Reference
     baptism_info_form = models.FileField(upload_to=upload_baptism_docs, blank=True, null=True)
     baptism_card = models.FileField(upload_to=upload_baptism_docs, blank=True, null=True)
     cbm_minutes_doc = models.FileField(upload_to=upload_baptism_docs, blank=True, null=True)
-    cbm_minute_no = models.CharField(max_length=100, blank=True, null=True, help_text="e.g. Min 42/2026")
+    cbm_minute_no = models.CharField(
+        max_length=100, 
+        blank=True, 
+        null=True, 
+        help_text="Church Board Minute Number e.g. Min 42/2026"
+    )
 
-    # Status & Member Links
+    # Status & Member Profile Linking
     status = models.CharField(max_length=30, choices=STATUS_CHOICES, default='Processing')
     certificate_collected_at = models.DateTimeField(blank=True, null=True)
     
@@ -88,15 +95,15 @@ class BaptismRecord(models.Model):
         return f"{self.full_name} - {self.baptism_date}"
 
 
-# --- AUTO-SYNC BAPTISM RECORD TO MEMBER RECORD ---
+# --- SIGNAL TO AUTO-SYNC BAPTISM RECORD TO MEMBER RECORD ---
 @receiver(post_save, sender=BaptismRecord)
 def sync_baptism_to_membership(sender, instance, created, **kwargs):
     """
-    Automatically creates or updates a MemberRecord when a candidate is recorded or updated for baptism.
+    Automatically creates or updates a MemberRecord when a candidate is registered or updated.
     """
     year_baptized = instance.baptism_date.year if instance.baptism_date else 2026
 
-    # 1. If already linked to a member profile, update that profile
+    # 1. Update existing linked profile if available
     if instance.member_profile:
         member = instance.member_profile
         member.full_name = instance.full_name
@@ -119,7 +126,7 @@ def sync_baptism_to_membership(sender, instance, created, **kwargs):
             member.baptism_card = instance.baptism_card
         member.save()
 
-    # 2. Otherwise, find existing member by phone or full name, or create a new one
+    # 2. Search for existing unlinked member or create a new entry
     else:
         member = None
         if instance.phone and instance.phone.strip():
@@ -168,7 +175,7 @@ def sync_baptism_to_membership(sender, instance, created, **kwargs):
                 is_active=True,
             )
 
-        # Link member back to baptism record without re-triggering recursive signal loop
+        # Link member profile without causing infinite signal recursion
         BaptismRecord.objects.filter(pk=instance.pk).update(member_profile=member)
 
 class ChildDedication(models.Model):
@@ -185,8 +192,11 @@ class ChildDedication(models.Model):
     dob = models.DateField(_("Date of Birth"))
     phone = models.CharField(_("Parent Phone Number"), max_length=20)
     email = models.EmailField(_("Parent Email Address"), max_length=254, blank=True, null=True)
+    
+    # Scheduled Sabbath Date set by the Clerk or preferred by parent
     dedication_date = models.DateField(_("Date of Dedication"))
-    officiating_pastor = models.CharField(_("Officiating Pastor"), max_length=255)
+    officiating_pastor = models.CharField(_("Officiating Pastor"), max_length=255, blank=True, null=True)
+    
     status = models.CharField(
         _("Status"), 
         max_length=30, 
@@ -205,13 +215,12 @@ class ChildDedication(models.Model):
     def __str__(self):
         return f"{self.child_name} - Dedicated {self.dedication_date}"
 
-
 def upload_tor_path(instance, filename):
-    return os.path.join('departments/tors/', filename)
+    return f"departments/tors/{filename}"
 
+# Add this missing helper function
 def upload_report_path(instance, filename):
-    return os.path.join('departments/reports/', filename)
-
+    return f"departments/reports/{filename}"
 
 class Department(models.Model):
     name = models.CharField(max_length=255, unique=True)
@@ -220,6 +229,7 @@ class Department(models.Model):
     # Stores dynamic list of objects: [{"name": "John Doe", "role": "Secretary", "phone": "+254712345678"}]
     council_members = models.JSONField(default=list, blank=True)
     tor_doc = models.FileField(upload_to=upload_tor_path, null=True, blank=True)
+    report_doc = models.FileField(upload_to=upload_report_path, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -865,3 +875,79 @@ class DepartmentalMeetingAttendance(models.Model):
 
     def __str__(self):
         return f"{self.member_name} - {self.meeting.title} [{self.status}]"
+
+
+class TransferDirection(models.TextChoices):
+    INCOMING = 'Incoming Transfer', _('Incoming Transfer (Joining Newlife)')
+    OUTGOING = 'Outgoing Transfer', _('Outgoing Transfer (Leaving Newlife)')
+
+class TransferStage(models.TextChoices):
+    ACMS = 'ACMS Initiation', _('ACMS Initiation')
+    BOARD = 'Church Board Review', _('Church Board Review')
+    FIRST_READING = 'First Reading', _('First Reading')
+    SECOND_READING = 'Second Reading & Vote', _('Second Reading & Vote')
+    COMPLETED = 'Transfer Completed', _('Transfer Completed')
+
+class TransferRequest(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    
+    # Optional direct link to an existing member record or created user
+    member = models.ForeignKey(
+        MemberRecord, 
+        on_delete=models.CASCADE, 
+        related_name='transfer_requests',
+        null=True, blank=True
+    )
+
+    # Portal Submission Data
+    full_name = models.CharField(max_length=255)
+    phone_number = models.CharField(max_length=20, db_index=True)
+    transfer_type = models.CharField(
+        max_length=30, 
+        choices=TransferDirection.choices, 
+        default=TransferDirection.INCOMING
+    )
+    church_and_district = models.CharField(
+        max_length=255, 
+        help_text=_("Origin church for Incoming, or Target church for Outgoing")
+    )
+    clerk_contact = models.CharField(
+        max_length=255, 
+        blank=True, null=True, 
+        help_text=_("Phone or email of the external church clerk")
+    )
+    baptism_date = models.DateField(null=True, blank=True)
+    second_reading_availability = models.CharField(
+        max_length=50,
+        choices=[
+            ('Yes', 'Yes - Will be physically present'),
+            ('No', 'No - Unable to attend physically'),
+            ('Remote / Online', 'Remote / Joining online'),
+        ],
+        default='Yes'
+    )
+
+    # Track Workflow Status
+    stage = models.CharField(
+        max_length=50, 
+        choices=TransferStage.choices, 
+        default=TransferStage.ACMS
+    )
+    
+    # Board / Minute Notes
+    board_meeting_date = models.DateField(null=True, blank=True)
+    board_minute = models.CharField(max_length=100, blank=True, null=True)
+    first_reading_date = models.DateField(null=True, blank=True)
+    second_reading_date = models.DateField(null=True, blank=True)
+    cbm_minute = models.CharField(max_length=100, blank=True, null=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = _("Transfer Request")
+        verbose_name_plural = _("Transfer Requests")
+
+    def __str__(self):
+        return f"{self.full_name} ({self.transfer_type}) - {self.stage}"

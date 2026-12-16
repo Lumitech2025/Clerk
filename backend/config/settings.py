@@ -2,13 +2,6 @@ import os
 from pathlib import Path
 import environ
 from datetime import timedelta
-from django.conf.urls.static import static
-
-import os
-from dotenv import load_dotenv
-
-# Load environment variables from .env file
-load_dotenv()
 
 # 1. Initialize environment parser
 env = environ.Env(
@@ -18,27 +11,18 @@ env = environ.Env(
 # 2. Define BASE_DIR (points to project root)
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-
-# Media files configuration
-MEDIA_URL = '/media/'
-MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
-
-
-# 3. Explicitly read the .env file located at BASE_DIR / '.env'
+# 3. Read .env file located at BASE_DIR / '.env'
 env_file = os.path.join(BASE_DIR, '.env')
 if os.path.exists(env_file):
     environ.Env.read_env(env_file)
 
-# 4. Environment Variables
+# 4. Core Security & Environment Variables
 SECRET_KEY = env('SECRET_KEY')
 DEBUG = env.bool('DEBUG', default=True)
 ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=['127.0.0.1', 'localhost'])
 
 # 5. Auth User & REST Framework Configurations
 AUTH_USER_MODEL = 'authentication.User'
-
-
-# settings.py
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
@@ -48,17 +32,19 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
     ),
-    # Throttle / Rate Limiting Configurations
     'DEFAULT_THROTTLE_CLASSES': [
         'rest_framework.throttling.AnonRateThrottle',
         'rest_framework.throttling.UserRateThrottle',
+        'rest_framework.throttling.ScopedRateThrottle',
     ],
     'DEFAULT_THROTTLE_RATES': {
-        'anon': '100/day',          # Unauthenticated general users
-        'user': '2000/day',         # Authenticated members/clerks
-        'login': '5/minute',        # Strict limit for authentication endpoint
-        'refresh': '10/minute',     # Limit for token refresh requests
+        'anon': '100/day',
+        'user': '2000/day',
+        'login': '5/minute',
+        'refresh': '10/minute',
     }
+
+   
 }
 
 SIMPLE_JWT = {
@@ -69,11 +55,19 @@ SIMPLE_JWT = {
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
 
-# 6. Installed Applications
-INSTALLED_APPS = [
-    # 1. Admin Theme Customization (Must precede django.contrib.admin)
-    'jazzmin',
+# 6. Google API & gspread Integration Settings
+GOOGLE_CREDENTIALS_FILENAME = env('GOOGLE_DRIVE_CREDENTIALS_FILE', default='credentials.json')
+GOOGLE_DRIVE_CREDENTIALS_FILE = os.path.join(BASE_DIR, GOOGLE_CREDENTIALS_FILENAME)
 
+GOOGLE_SCOPES = [
+    "https://www.googleapis.com/auth/spreadsheets",
+    "https://www.googleapis.com/auth/drive",
+]
+
+# 7. Installed Applications
+INSTALLED_APPS = [
+    # Admin Theme Customization
+    'jazzmin',
     'axes', 
 
     # Default Django Apps
@@ -95,7 +89,7 @@ INSTALLED_APPS = [
     'core',
 ]
 
-# 7. Middleware Chain (CORS added)
+# 8. Middleware Chain
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',  
     'django.middleware.security.SecurityMiddleware',
@@ -109,7 +103,7 @@ MIDDLEWARE = [
 ]
 
 # CORS Permissions & Credentials Configuration
-CORS_ALLOW_CREDENTIALS = True  # Required for HttpOnly cookies
+CORS_ALLOW_CREDENTIALS = True
 
 CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS', default=[
     "http://localhost:3000",
@@ -118,6 +112,12 @@ CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS', default=[
     "http://127.0.0.1:5173",
 ])
 
+CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS', default=[])
+
+if env.bool('DJANGO_SECURE_PROXY_SSL', default=False):
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    USE_X_FORWARDED_HOST = True
+    
 # Secure Cookie & Browser Security Headers
 SESSION_COOKIE_HTTPONLY = True
 CSRF_COOKIE_HTTPONLY = True
@@ -129,6 +129,8 @@ X_FRAME_OPTIONS = 'DENY'
 
 ROOT_URLCONF = 'config.urls'
 
+
+
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
@@ -136,6 +138,7 @@ TEMPLATES = [
         'APP_DIRS': True,
         'OPTIONS': {
             'context_processors': [
+                'django.template.context_processors.debug',
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
@@ -146,7 +149,7 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'config.wsgi.application'
 
-# 8. Database Engine (PostgreSQL)
+# 9. Database Engine (PostgreSQL)
 DATABASES = {
     'default': env.db_url(
         'DATABASE_URL', 
@@ -154,17 +157,7 @@ DATABASES = {
     )
 }
 
-# 9. Redis Cache Setup
-CACHES = {
-    "default": {
-        "BACKEND": "django_redis.cache.RedisCache",
-        "LOCATION": env("REDIS_URL", default="redis://127.0.0.1:6379/1"),
-        "OPTIONS": {
-            "CLIENT_CLASS": "django_redis.client.DefaultClient",
-        }
-    }
-}
-
+# 10. Cache Configurations
 if DEBUG:
     CACHES = {
         "default": {
@@ -179,7 +172,7 @@ else:
             "LOCATION": env("REDIS_URL", default="redis://127.0.0.1:6379/1"),
             "OPTIONS": {
                 "CLIENT_CLASS": "django_redis.client.DefaultClient",
-                "IGNORE_EXCEPTIONS": True,  # Prevents crashing if Redis drops in prod
+                "IGNORE_EXCEPTIONS": True,
             }
         }
     }
@@ -197,10 +190,13 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = 'static/'
+MEDIA_URL = '/media/'
+MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
+
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 AUTHENTICATION_BACKENDS = [
-    'axes.backends.AxesBackend',  # Must be first
+    'axes.backends.AxesBackend',
     'django.contrib.auth.backends.ModelBackend',
 ]
 
@@ -209,18 +205,20 @@ AXES_COOLOFF_TIME = 0.5
 AXES_RESET_ON_SUCCESS = True                
 AXES_LOCKOUT_TEMPLATE = None  
 
+# External Communication Services
+HTTPSMS_API_KEY = env('HTTPSMS_API_KEY', default=None)
+HTTPSMS_SENDER_PHONE = env('HTTPSMS_SENDER_PHONE', default=None)
 
 
-HTTPSMS_API_KEY = os.getenv('HTTPSMS_API_KEY')
-HTTPSMS_SENDER_PHONE = os.getenv('HTTPSMS_SENDER_PHONE')
 
+# Jazzmin Admin Interface Configuration
 JAZZMIN_SETTINGS = {
     "site_title": "Newlife CCIS Admin",
     "site_header": "Newlife Church Clerk Desk",
     "site_brand": "Newlife CCIS",
     "welcome_sign": "Welcome to Newlife Church Clerk Information System",
     "copyright": "Newlife SDA Church - Office of the Church Clerk",
-    "search_model": ["authentication.User", "memberships.MembershipRegister"],
+    "search_model": ["authentication.User", "core.MemberRecord"],
     
     "user_avatar": None,
     "topmenu_links": [
@@ -249,7 +247,7 @@ JAZZMIN_SETTINGS = {
     "hide_apps": [],
     "icons": {
         "authentication.User": "fas fa-user-shield",
-        "memberships.MembershipRegister": "fas fa-users",
+        "core.MemberRecord": "fas fa-users",
     },
     "default_icon_parents": "fas fa-chevron-circle-right",
     "default_icon_children": "fas fa-circle",

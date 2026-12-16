@@ -4,10 +4,9 @@ from .models import (
     Event, HolyCommunion, WeddingNotification, BaptismRecord, ChildDedication,
     Department, DepartmentRole, ChurchWorker, DepartmentalReport, Bulletin, 
     Meeting, MeetingAttendance, AttendanceSheetUpload, AbsenceApology, MemberRecord, DepartmentalEvent,
-    DepartmentalMeeting, DepartmentalMeetingAttendance
+    DepartmentalMeeting, DepartmentalMeetingAttendance, TransferRequest, TransferDirection, TransferStage
 
 )
-
 
 class BaptismSerializer(serializers.ModelSerializer):
     baptism_info_form_url = serializers.SerializerMethodField()
@@ -69,7 +68,7 @@ class ChildDedicationSerializer(serializers.ModelSerializer):
     fatherName = serializers.CharField(source='father_name', required=False)
     motherName = serializers.CharField(source='mother_name', required=False)
     dedicationDate = serializers.DateField(source='dedication_date', required=False)
-    officiatingPastor = serializers.CharField(source='officiating_pastor', required=False)
+    officiatingPastor = serializers.CharField(source='officiating_pastor', required=False, allow_blank=True, allow_null=True)
 
     class Meta:
         model = ChildDedication
@@ -99,10 +98,10 @@ class ChildDedicationSerializer(serializers.ModelSerializer):
             'childName': instance.child_name,
             'fatherName': instance.father_name,
             'motherName': instance.mother_name,
-            'dob': str(instance.dob),
+            'dob': str(instance.dob) if instance.dob else None,
             'phone': instance.phone,
             'email': instance.email,
-            'dedicationDate': str(instance.dedication_date),
+            'dedicationDate': str(instance.dedication_date) if instance.dedication_date else None,
             'officiatingPastor': instance.officiating_pastor,
             'status': instance.status,
             'createdAt': instance.created_at,
@@ -549,3 +548,37 @@ class DepartmentalMeetingSerializer(serializers.ModelSerializer):
             "absent_unexcused": unexcused,
             "percentage": round((present / total) * 100, 2)
         }
+
+
+class TransferRequestSerializer(serializers.ModelSerializer):
+    # Map frontend camelCase field names to Django model snake_case
+    name = serializers.CharField(source='full_name')
+    phone = serializers.CharField(source='phone_number')
+    transferType = serializers.CharField(source='transfer_type')
+    church = serializers.CharField(source='church_and_district')
+    clerkContact = serializers.CharField(source='clerk_contact', required=False, allow_blank=True)
+    baptismDate = serializers.DateField(source='baptism_date', required=False, allow_null=True)
+    secondReadingAvailability = serializers.CharField(source='second_reading_availability', required=False)
+    
+    currentStageIndex = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TransferRequest
+        fields = [
+            'id', 'name', 'phone', 'transferType', 'church', 
+            'clerkContact', 'baptismDate', 'secondReadingAvailability',
+            'stage', 'currentStageIndex', 'created_at'
+        ]
+
+    def get_currentStageIndex(self, obj):
+        stages = [
+            TransferStage.ACMS,
+            TransferStage.BOARD,
+            TransferStage.FIRST_READING,
+            TransferStage.SECOND_READING,
+            TransferStage.COMPLETED
+        ]
+        try:
+            return stages.index(obj.stage)
+        except ValueError:
+            return 0

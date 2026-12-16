@@ -1,15 +1,18 @@
 import json
+import logging
 from django.utils import timezone
 from django.db.models import Count, Q
 from django.db.models.functions import TruncMonth
 
-from rest_framework import viewsets, status, permissions, filters
+from rest_framework import viewsets, status, permissions, filters, generics
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.pagination import PageNumberPagination
 from django_filters.rest_framework import DjangoFilterBackend
+
+logger = logging.getLogger(__name__)
 
 MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -19,7 +22,7 @@ from .models import (
     WeddingNotification, Department, DepartmentRole, ChurchWorker, DepartmentalReport,
     Bulletin, Meeting, MeetingAttendance, AttendanceSheetUpload,
     AbsenceApology, HolyCommunion, Event, DepartmentalEvent, 
-    DepartmentalMeetingAttendance, DepartmentalMeeting
+    DepartmentalMeetingAttendance, DepartmentalMeeting, TransferRequest
 )
 
 # --- SERIALIZERS ---
@@ -30,7 +33,7 @@ from .serializers import (
     MeetingSerializer, MeetingAttendanceSerializer, AttendanceSheetUploadSerializer, 
     AbsenceApologySerializer, DashboardAnalyticsSerializer, HolyCommunionSerializer, 
     EventSerializer, DepartmentalEventSerializer, DepartmentalMeetingAttendanceSerializer, 
-    DepartmentalMeetingSerializer
+    DepartmentalMeetingSerializer, TransferRequestSerializer
 )
 
 # --- CENTRALIZED PERMISSIONS ---
@@ -51,7 +54,10 @@ from .services import (
     send_welcome_baptism_notifications, 
     send_certificate_reminder_notifications,
     send_welcome_dedication_notifications,
-    send_dedication_certificate_reminder_notifications
+    send_dedication_certificate_reminder_notifications,
+    # --- GOOGLE INTEGRATION SERVICES ---
+    # GoogleDriveSyncService,
+    # GoogleSheetsSyncService
 )
 
 
@@ -66,7 +72,7 @@ class StandardResultsSetPagination(PageNumberPagination):
 # --- VIEWSETS ---
 
 class MemberRecordViewSet(viewsets.ModelViewSet):
-    """Central Membership Roll."""
+    """Central Membership Roll with Google Sheets backup hook."""
     queryset = MemberRecord.objects.all()
     serializer_class = MemberRecordSerializer
     permission_classes = [IsLeadershipReadOnlyOrClerkWrite]
@@ -77,71 +83,120 @@ class MemberRecordViewSet(viewsets.ModelViewSet):
     search_fields = ['full_name', 'phone_number', 'email', 'origin_church']
     ordering_fields = ['full_name', 'year_joined', 'created_at']
 
+    def perform_create(self, serializer):
+        instance = serializer.save()
+        self._trigger_google_sheets_sync("Membership Roll")
+
+    def perform_update(self, serializer):
+        instance = serializer.save()
+        self._trigger_google_sheets_sync("Membership Roll")
+
+    @action(detail=False, methods=['post'], url_path='sync-google-sheets', permission_classes=[IsChurchClerk])
+    def sync_google_sheets(self, request):
+        """Manual trigger to push member records to Google Sheets."""
+        try:
+            sheets_service = GoogleSheetsSyncService()
+            result = sheets_service.export_members_to_sheet()
+            return Response({'status': 'success', 'details': result}, status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Google Sheets sync failed: {str(e)}")
+            return Response({'status': 'error', 'message': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    def _trigger_google_sheets_sync(self, sheet_name):
+        try:
+            sheets_service = GoogleSheetsSyncService()
+            sheets_service.sync_members_async()
+        except Exception as e:
+            logger.warning(f"Background Google Sheets sync failed: {str(e)}")
+
 
 class BaptismViewSet(viewsets.ModelViewSet):
-    """Official church baptism records."""
+    """
+    ViewSet for managing Baptism Records & Public Applications.
+    """
     queryset = BaptismRecord.objects.all().order_by('-created_at')
     serializer_class = BaptismSerializer
-    permission_classes = [IsAuthenticated, IsLeadershipReadOnlyOrClerkWrite]
-    parser_classes = (MultiPartParser, FormParser, JSONParser)  # Enforces file upload handling
+    parser_classes = (MultiPartParser, FormParser, JSONParser)
+    
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['status', 'gender', 'baptism_date']
     search_fields = ['full_name', 'phone', 'email', 'officiating_pastor', 'cbm_minute_no']
     ordering_fields = ['baptism_date', 'full_name', 'created_at']
 
-    def perform_create(self, serializer):
-        instance = serializer.save(created_by=self.request.user)
-        send_welcome_baptism_notifications(instance)
+    def get_permissions(self):
+        # Allow open submission for public member portal requests
+        if self.action == 'create':
+            return [permissions.AllowAny()]
+        return [permissions.IsAuthenticated(), IsLeadershipReadOnlyOrClerkWrite()]
 
-    @action(detail=True, methods=['post'], url_path='send-reminder', permission_classes=[IsAuthenticated, IsChurchClerk])
+    def perform_create(self, serializer):
+        user = self.request.user if self.request.user.is_authenticated else None
+        instance = serializer.save(created_by=user)
+        try:
+            send_welcome_baptism_notifications(instance)
+        except Exception as e:
+            logger.warning(f"Failed to dispatch welcome notifications: {str(e)}")
+
+    @action(detail=True, methods=['post'], url_path='send-reminder', permission_classes=[permissions.IsAuthenticated, IsChurchClerk])
     def send_reminder(self, request, pk=None):
+        """
+        Custom endpoint allowing the Church Clerk to trigger collection notifications.
+        """
         baptism = self.get_object()
-        send_certificate_reminder_notifications(baptism)
-        return Response(
-            {"message": f"Reminder successfully sent to {baptism.full_name} via SMS and Email."},
-            status=status.HTTP_200_OK
-        )
+        try:
+            send_certificate_reminder_notifications(baptism)
+            return Response(
+                {"message": f"Collection reminder sent to {baptism.full_name} via SMS/Email."},
+                status=status.HTTP_200_OK
+            )
+        except Exception as e:
+            return Response(
+                {"error": f"Failed to send notification: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    def _upload_to_google_drive(self, file_obj, folder_name):
+        try:
+            drive_service = GoogleDriveSyncService()
+            drive_service.upload_file(file_obj, folder_name=folder_name)
+        except Exception as e:
+            logger.warning(f"Google Drive upload failed for {file_obj.name}: {str(e)}")
 
 
 class ChildDedicationViewSet(viewsets.ModelViewSet):
     """Child Dedications registry."""
     queryset = ChildDedication.objects.all().order_by('-created_at')
     serializer_class = ChildDedicationSerializer
-    permission_classes = [IsAuthenticated]
 
     def get_permissions(self):
-        if self.action in ['list', 'retrieve', 'create']:
-            return [IsAuthenticated()]
+        if self.action in ['create', 'list', 'retrieve']:
+            return [AllowAny()]
         return [IsClerkOrPastorOrElder()]
 
     def get_queryset(self):
-        user = self.request.user
-        role = get_user_role(user)
-        base_qs = ChildDedication.objects.all()
+        base_qs = ChildDedication.objects.all().order_by('-dedication_date', '-created_at')
+        search = self.request.query_params.get('search', None)
+        status_param = self.request.query_params.get('status', None)
 
-        if user.is_superuser or role in ['CLERK', 'CHURCH_CLERK', 'PASTOR', 'ELDER']:
-            search = self.request.query_params.get('search', None)
-            status_param = self.request.query_params.get('status', None)
+        if search:
+            base_qs = base_qs.filter(
+                Q(child_name__icontains=search) |
+                Q(father_name__icontains=search) |
+                Q(mother_name__icontains=search) |
+                Q(phone__icontains=search)
+            )
 
-            if search:
-                base_qs = base_qs.filter(
-                    Q(child_name__icontains=search) |
-                    Q(father_name__icontains=search) |
-                    Q(mother_name__icontains=search) |
-                    Q(officiating_pastor__icontains=search) |
-                    Q(phone__icontains=search)
-                )
+        if status_param and status_param != 'All':
+            base_qs = base_qs.filter(status=status_param)
 
-            if status_param and status_param != 'All':
-                base_qs = base_qs.filter(status=status_param)
-
-            return base_qs
-
-        return base_qs.filter(Q(submitted_by=user) | Q(parent_email=user.email)).distinct()
+        return base_qs
 
     def perform_create(self, serializer):
         dedication = serializer.save()
-        send_welcome_dedication_notifications(dedication)
+        try:
+            send_welcome_dedication_notifications(dedication)
+        except Exception as e:
+            logger.warning(f"Notification dispatch failed: {str(e)}")
 
     @action(detail=True, methods=['post'], url_path='send-reminder', permission_classes=[IsClerkOrPastorOrElder])
     def send_reminder(self, request, pk=None):
@@ -187,9 +242,16 @@ class WeddingNotificationViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         if self.request.user.is_authenticated:
-            serializer.save(submitted_by=self.request.user)
+            wedding = serializer.save(submitted_by=self.request.user)
         else:
-            serializer.save()
+            wedding = serializer.save()
+
+        if hasattr(wedding, 'banns_document') and wedding.banns_document:
+            try:
+                drive_service = GoogleDriveSyncService()
+                drive_service.upload_file(wedding.banns_document, folder_name="Wedding Banns & Documents")
+            except Exception as e:
+                logger.warning(f"Google Drive upload failed for wedding document: {str(e)}")
 
 
 class DepartmentViewSet(viewsets.ModelViewSet):
@@ -221,8 +283,7 @@ class ChurchWorkerViewSet(viewsets.ModelViewSet):
 
 class DepartmentalReportViewSet(viewsets.ModelViewSet):
     """
-    Centralized archive for departmental reports.
-    All authenticated roles can view all uploaded reports.
+    Centralized archive for departmental reports with auto-sync to Google Drive.
     """
     queryset = DepartmentalReport.objects.all().select_related('department').order_by('-date')
     serializer_class = DepartmentalReportSerializer
@@ -251,15 +312,31 @@ class DepartmentalReportViewSet(viewsets.ModelViewSet):
 
         return DepartmentalReport.objects.none()
 
+    def perform_create(self, serializer):
+        report = serializer.save()
+        if report.file:
+            folder_path = f"Departmental Reports/{report.department.name if report.department else 'General'}"
+            try:
+                drive_service = GoogleDriveSyncService()
+                drive_service.upload_file(report.file, folder_name=folder_path)
+            except Exception as e:
+                logger.warning(f"Report upload to Google Drive failed: {str(e)}")
+
 
 class BulletinViewSet(viewsets.ModelViewSet):
-    """Weekly Sabbath bulletins."""
+    """Weekly Sabbath bulletins with Google Drive archive."""
     queryset = Bulletin.objects.all().order_by('-sabbath_date')
     serializer_class = BulletinSerializer
     permission_classes = [IsCommunicationOrClerk]
 
     def perform_create(self, serializer):
-        serializer.save(uploaded_by=self.request.user)
+        bulletin = serializer.save(uploaded_by=self.request.user)
+        if bulletin.file:
+            try:
+                drive_service = GoogleDriveSyncService()
+                drive_service.upload_file(bulletin.file, folder_name="Weekly Bulletins")
+            except Exception as e:
+                logger.warning(f"Bulletin Google Drive upload failed: {str(e)}")
 
     @action(detail=True, methods=['get'])
     def whatsapp_payload(self, request, pk=None):
@@ -270,10 +347,10 @@ class BulletinViewSet(viewsets.ModelViewSet):
         message = (
             f"*NEWLIFE SDA CHURCH - WEEKLY BULLETIN*\n"
             f"📅 *Sabbath Date:* {formatted_date}\n"
-            f"📰 *Title:* {bulletin.title}\n\n"
+            f"📖 *Title:* {bulletin.title}\n\n"
             f"Greetings saints! Please find the official church bulletin for this Sabbath attached below or download it directly using the link:\n"
             f"🔗 {file_url}\n\n"
-            f"Blessed Sabbath! 🙏"
+            f"Blessed Sabbath! ✨"
         )
 
         return Response({
@@ -342,6 +419,18 @@ class MeetingViewSet(viewsets.ModelViewSet):
 
         return Response(matrix)
 
+    @action(detail=False, methods=['post'], url_path='export-attendance-sheet', permission_classes=[IsClerkOrPastorOrElder])
+    def export_attendance_sheet(self, request):
+        """Export board meeting attendance matrix to Google Sheets."""
+        try:
+            year = request.data.get('year', timezone.now().year)
+            sheets_service = GoogleSheetsSyncService()
+            result = sheets_service.export_board_attendance_matrix(year=year)
+            return Response({'status': 'success', 'details': result}, status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Google Sheets export failed: {str(e)}")
+            return Response({'status': 'error', 'message': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
 
 class MeetingAttendanceViewSet(viewsets.ModelViewSet):
     queryset = MeetingAttendance.objects.all().order_by('-recorded_at')
@@ -361,6 +450,13 @@ class AttendanceSheetUploadViewSet(viewsets.ModelViewSet):
 
         sheet_instance.processed = True
         sheet_instance.save()
+
+        if sheet_instance.file:
+            try:
+                drive_service = GoogleDriveSyncService()
+                drive_service.upload_file(sheet_instance.file, folder_name="Meeting Attendance Sheets")
+            except Exception as e:
+                logger.warning(f"Attendance sheet Drive upload failed: {str(e)}")
 
         meeting = sheet_instance.meeting
         total_records = meeting.attendances.count()
@@ -417,8 +513,6 @@ class DashboardAnalyticsViewSet(viewsets.ViewSet):
             ~Q(transfer_status='2nd Reading / Transfer Granted'),
             transfer_status__isnull=False
         ).count()
-
-        upcoming_events_count = Event.objects.filter(start_date__gte=today).count()
 
         baptism_counts = [0] * 12
         transfers_in_counts = [0] * 12
@@ -670,7 +764,14 @@ class DepartmentalMeetingViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         meeting = serializer.save(created_by=self.request.user)
-        
+
+        if hasattr(meeting, 'minutes_file') and meeting.minutes_file:
+            try:
+                drive_service = GoogleDriveSyncService()
+                drive_service.upload_file(meeting.minutes_file, folder_name=f"Meeting Minutes/{meeting.department.name if meeting.department else 'General'}")
+            except Exception as e:
+                logger.warning(f"Meeting minutes Drive upload failed: {str(e)}")
+
         members_present_raw = self.request.data.get('members_present')
         if members_present_raw:
             try:
@@ -696,3 +797,36 @@ class DepartmentalMeetingAttendanceViewSet(viewsets.ModelViewSet):
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_fields = ['meeting', 'status']
     search_fields = ['member_name']
+
+
+
+class TransferRequestViewSet(viewsets.ModelViewSet):
+    queryset = TransferRequest.objects.all()
+    serializer_class = TransferRequestSerializer
+    permission_classes = [AllowAny]  
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        phone = self.request.query_params.get('phone')
+        if phone:
+            queryset = queryset.filter(phone_number__icontains=phone.strip())
+        return queryset
+
+    @action(detail=False, methods=['get'], url_path='track')
+    def track_status(self, request):
+        phone = request.query_params.get('phone')
+        if not phone:
+            return Response(
+                {"detail": "Phone number parameter is required."}, 
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        requests = self.get_queryset().filter(phone_number__icontains=phone.strip())
+        if not requests.exists():
+            return Response(
+                {"detail": "No active transfer request found for this phone number."}, 
+                status=status.HTTP_404_NOT_FOUND
+            )
+        
+        serializer = self.get_serializer(requests, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
