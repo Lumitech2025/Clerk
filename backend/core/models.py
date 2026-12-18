@@ -461,6 +461,7 @@ class MemberRecord(models.Model):
     citizenship = models.CharField(max_length=100, default='Kenyan')
     phone_number = models.CharField(max_length=20, db_index=True, blank=True, null=True)
     email = models.EmailField(blank=True, null=True)
+    member_number = models.CharField(max_length=50, blank=True, null=True, db_index=True)
     
     father_name = models.CharField(max_length=255, blank=True, null=True)
     father_phone = models.CharField(max_length=20, blank=True, null=True)
@@ -474,7 +475,11 @@ class MemberRecord(models.Model):
     home_church = models.CharField(max_length=255, default='Newlife SDA Church')
     year_joined = models.IntegerField(db_index=True)
     date_joined = models.DateField(auto_now_add=True)
+    last_move_date = models.DateField(null=True, blank=True, db_index=True)
     is_active = models.BooleanField(default=True)
+    baptism_date = models.DateField(null=True, blank=True)
+    officiating_pastor = models.CharField(max_length=255, blank=True, null=True, db_index=True)
+    baptism_location = models.CharField(max_length=255, blank=True, null=True)
 
     former_faith = models.CharField(max_length=255, blank=True, null=True)
     previous_church_letter = models.FileField(upload_to='letters/previous_church/', blank=True, null=True)

@@ -17,15 +17,19 @@ import {
   AlertCircle
 } from 'lucide-react';
 
-// Stat Card Component
+// Stat Card Component (2 columns on phone, spacious on larger screens)
 const StatCard = ({ title, value, icon: Icon, color, bg }) => (
-  <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-    <div>
-      <p className="text-xs font-extrabold text-slate-500 uppercase tracking-wider">{title}</p>
-      <h3 className={`text-3xl font-black ${color} mt-1 tracking-tight`}>{value}</h3>
+  <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-2 min-w-0">
+    <div className="min-w-0">
+      <p className="text-[10px] sm:text-xs font-extrabold text-slate-500 uppercase tracking-wider leading-tight">
+        {title}
+      </p>
+      <h3 className={`text-xl sm:text-3xl font-black ${color} mt-1 sm:mt-1.5 tracking-tight truncate`}>
+        {value}
+      </h3>
     </div>
-    <div className={`p-4 rounded-xl ${bg}`}>
-      <Icon size={24} />
+    <div className={`p-2.5 sm:p-4 rounded-xl shrink-0 ${bg}`}>
+      <Icon className="w-4 h-4 sm:w-6 sm:h-6" />
     </div>
   </div>
 );
@@ -154,7 +158,7 @@ export default function PastorMeetingRecords({ userRole = 'Church Clerk' }) {
   }
 
   return (
-    <div className="font-['Plus_Jakarta_Sans',sans-serif] antialiased space-y-6 text-slate-800 select-none text-sm">
+    <div className="font-['Plus_Jakarta_Sans',sans-serif] antialiased space-y-4 sm:space-y-6 text-slate-800 select-none text-sm min-w-0">
       
       {/* PRINT MEDIA STYLING */}
       <style>{`
@@ -167,31 +171,31 @@ export default function PastorMeetingRecords({ userRole = 'Church Clerk' }) {
 
       {/* ERROR BANNER */}
       {error && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-sm font-bold text-rose-700 flex items-center justify-between">
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-sm font-bold text-rose-700 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <AlertCircle size={18} /> {error}
+            <AlertCircle size={18} className="shrink-0" /> <span>{error}</span>
           </div>
-          <button onClick={fetchMeetingsData} className="underline hover:text-rose-900 cursor-pointer">Retry</button>
+          <button onClick={fetchMeetingsData} className="underline hover:text-rose-900 cursor-pointer shrink-0">Retry</button>
         </div>
       )}
 
       {/* HEADER & SUB-NAV TABS */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs print:hidden">
-        <div>
-          <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-xs print:hidden">
+        <div className="min-w-0">
+          <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
             Meetings & Attendance Desk
           </h1>
-          <p className="text-sm font-medium text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm font-medium text-slate-500 mt-1">
             Official archives for board proceedings, agendas, minutes, and attendance tracking
           </p>
         </div>
 
         {/* CONTROLS & SUB-TABS */}
-        <div className="flex items-center gap-2 overflow-x-auto bg-slate-100 p-1.5 rounded-xl border border-slate-200/80 shrink-0">
+        <div className="grid grid-cols-3 sm:flex items-center gap-1.5 sm:gap-2 bg-slate-100 p-1.5 rounded-xl border border-slate-200/80 w-full md:w-auto shrink-0">
           {[
-            { id: 'meetings', label: 'Meeting Records', icon: FileText },
-            { id: 'attendance', label: 'Attendance Matrix', icon: Users },
-            { id: 'vault', label: 'Document Vault', icon: FolderArchive }
+            { id: 'meetings', label: 'Meetings', fullLabel: 'Meeting Records', icon: FileText },
+            { id: 'attendance', label: 'Attendance', fullLabel: 'Attendance Matrix', icon: Users },
+            { id: 'vault', label: 'Vault', fullLabel: 'Document Vault', icon: FolderArchive }
           ].map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -199,23 +203,24 @@ export default function PastorMeetingRecords({ userRole = 'Church Clerk' }) {
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-2 text-xs font-bold px-4 py-2 rounded-lg transition cursor-pointer whitespace-nowrap ${
+                className={`flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-bold px-2.5 sm:px-4 py-2 rounded-lg transition cursor-pointer whitespace-nowrap ${
                   isActive 
                     ? 'bg-slate-950 text-white shadow-xs' 
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
                 }`}
               >
-                <Icon size={16} className={isActive ? 'text-white' : 'text-slate-500'} /> 
-                {tab.label}
+                <Icon size={15} className={`shrink-0 ${isActive ? 'text-white' : 'text-slate-500'}`} /> 
+                <span className="sm:hidden truncate">{tab.label}</span>
+                <span className="hidden sm:inline">{tab.fullLabel}</span>
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* KPI METRICS */}
+      {/* KPI METRICS (2 columns on phone, 4 columns on lg) */}
       {activeTab !== 'vault' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 print:hidden">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 print:hidden">
           <StatCard title="Total Meetings" value={meetings.length} icon={Calendar} color="text-emerald-700" bg="bg-emerald-50" />
           <StatCard title="Minutes Confirmed" value={meetings.filter(m => m.minutes_doc).length} icon={FileCheck} color="text-blue-700" bg="bg-blue-50" />
           <StatCard title="Archived Documents" value={vaultDocuments.length} icon={FolderArchive} color="text-purple-700" bg="bg-purple-50" />
@@ -225,7 +230,7 @@ export default function PastorMeetingRecords({ userRole = 'Church Clerk' }) {
 
       {/* SEARCH AND FILTERS TOOLBAR */}
       {activeTab !== 'vault' && (
-        <div className="bg-white p-4.5 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4 print:hidden">
+        <div className="bg-white p-4 sm:p-4.5 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 sm:gap-4 print:hidden">
           <div className="relative w-full sm:w-96">
             <Search size={17} className="absolute left-3.5 top-3 text-slate-400" />
             <input 
@@ -237,13 +242,13 @@ export default function PastorMeetingRecords({ userRole = 'Church Clerk' }) {
             />
           </div>
 
-          <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
-            <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700">
-              <Filter size={15} className="text-emerald-600" />
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-3 w-full sm:w-auto justify-end">
+            <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 flex-1 sm:flex-initial min-w-0">
+              <Filter size={15} className="text-emerald-600 shrink-0" />
               <select
                 value={selectedCategory}
                 onChange={(e) => setSelectedCategory(e.target.value)}
-                className="bg-transparent focus:outline-none font-bold text-slate-800 cursor-pointer text-xs"
+                className="bg-transparent focus:outline-none font-bold text-slate-800 cursor-pointer text-xs w-full truncate"
               >
                 {meetingCategories.map((cat, idx) => (
                   <option key={idx} value={cat}>{cat}</option>
@@ -254,7 +259,7 @@ export default function PastorMeetingRecords({ userRole = 'Church Clerk' }) {
             {activeTab === 'attendance' && (
               <button
                 onClick={() => window.print()}
-                className="flex items-center gap-2 bg-slate-900 hover:bg-slate-950 text-white px-4 py-2 rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
+                className="flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-950 text-white px-4 py-2 rounded-xl text-xs font-bold transition shadow-xs cursor-pointer w-full sm:w-auto shrink-0"
               >
                 <Printer size={15} />
                 <span>Print Tracker</span>
@@ -268,7 +273,7 @@ export default function PastorMeetingRecords({ userRole = 'Church Clerk' }) {
       {activeTab === 'meetings' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden print:hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
+            <table className="w-full min-w-[740px] text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-extrabold uppercase tracking-wider text-xs">
                   <th className="py-3.5 px-5 border-r border-slate-100">Meeting Ref & Date</th>
@@ -350,14 +355,14 @@ export default function PastorMeetingRecords({ userRole = 'Church Clerk' }) {
 
       {/* TAB 2: BOARD ATTENDANCE MATRIX */}
       {activeTab === 'attendance' && (
-        <div id="printable-sheet" className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden p-6 space-y-5">
+        <div id="printable-sheet" className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden p-4 sm:p-6 space-y-5">
           <div className="text-center border-b-2 border-slate-900 pb-4">
-            <h2 className="text-lg font-black text-slate-900 uppercase tracking-wide">NEWLIFE ADVENTIST CHURCH, NAIROBI</h2>
+            <h2 className="text-base sm:text-lg font-black text-slate-900 uppercase tracking-wide">NEWLIFE ADVENTIST CHURCH, NAIROBI</h2>
             <h3 className="text-xs font-extrabold text-slate-600 uppercase tracking-widest mt-1">CHURCH BOARD ATTENDANCE TRACKER MATRIX</h3>
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse border border-slate-300 text-xs">
+            <table className="w-full min-w-[660px] text-left border-collapse border border-slate-300 text-xs">
               <thead>
                 <tr className="bg-slate-100 text-slate-900 font-black uppercase text-xs">
                   <th className="border border-slate-300 py-3 px-3 text-center">S/No.</th>
@@ -387,7 +392,7 @@ export default function PastorMeetingRecords({ userRole = 'Church Clerk' }) {
             </table>
           </div>
 
-          <div className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between text-xs font-bold text-slate-500">
+          <div className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between text-xs font-bold text-slate-500 gap-2 text-center sm:text-left">
             <div>KEY: [PR] - Present | [AA] - Absent with Apology | [WA] - Absent without Apology</div>
             <div className="font-extrabold text-slate-900">NEWLIFE CHURCH CLERK INFORMATION SYSTEM</div>
           </div>
@@ -397,7 +402,7 @@ export default function PastorMeetingRecords({ userRole = 'Church Clerk' }) {
       {/* TAB 3: DOCUMENT VAULT */}
       {activeTab === 'vault' && (
         <div className="space-y-4 print:hidden">
-          <div className="bg-white p-4.5 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="bg-white p-4 sm:p-4.5 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 sm:gap-4">
             <div className="relative w-full sm:w-96">
               <Search size={17} className="absolute left-3.5 top-3 text-slate-400" />
               <input 
@@ -409,12 +414,12 @@ export default function PastorMeetingRecords({ userRole = 'Church Clerk' }) {
               />
             </div>
 
-            <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700">
-              <Filter size={15} className="text-emerald-600" />
+            <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700 w-full sm:w-auto">
+              <Filter size={15} className="text-emerald-600 shrink-0" />
               <select
                 value={selectedCategory}
                 onChange={(e) => setSelectedCategory(e.target.value)}
-                className="bg-transparent focus:outline-none font-bold text-slate-800 cursor-pointer text-xs"
+                className="bg-transparent focus:outline-none font-bold text-slate-800 cursor-pointer text-xs w-full"
               >
                 {meetingCategories.map((cat, idx) => (
                   <option key={idx} value={cat}>{cat}</option>
@@ -423,7 +428,7 @@ export default function PastorMeetingRecords({ userRole = 'Church Clerk' }) {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-4">
             {vaultDocuments
               .filter(doc => selectedCategory === 'All Categories' || doc.category === selectedCategory)
               .filter(doc => doc.name.toLowerCase().includes(searchTerm.toLowerCase()))
@@ -434,14 +439,14 @@ export default function PastorMeetingRecords({ userRole = 'Church Clerk' }) {
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-2.5">
-                      <span className={`text-xs font-black uppercase px-2.5 py-0.5 rounded tracking-wider ${
+                      <span className={`text-[10px] sm:text-xs font-black uppercase px-2 py-0.5 rounded tracking-wider truncate ${
                         doc.type === 'Confirmed Minutes' ? 'bg-blue-50 text-blue-800 border border-blue-200' :
                         doc.type === 'Tabled Agenda' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' :
                         'bg-purple-50 text-purple-800 border border-purple-200'
                       }`}>
                         {doc.type}
                       </span>
-                      <span className="text-xs font-bold text-slate-400">{doc.date}</span>
+                      <span className="text-xs font-bold text-slate-400 shrink-0">{doc.date}</span>
                     </div>
 
                     <div 
@@ -506,17 +511,17 @@ export default function PastorMeetingRecords({ userRole = 'Church Clerk' }) {
       {previewDoc && (
         <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-4xl w-full border border-slate-200 shadow-2xl overflow-hidden h-[85vh] flex flex-col">
-            <div className="bg-slate-900 p-4.5 flex items-center justify-between text-white">
-              <div>
-                <p className="text-xs font-bold text-emerald-400">{previewDoc.category} ({previewDoc.date})</p>
-                <h3 className="font-extrabold text-base">{previewDoc.name}</h3>
+            <div className="bg-slate-900 p-4 sm:p-4.5 flex items-center justify-between text-white gap-3 shrink-0">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-emerald-400 truncate">{previewDoc.category} ({previewDoc.date})</p>
+                <h3 className="font-extrabold text-sm sm:text-base truncate">{previewDoc.name}</h3>
               </div>
-              <button onClick={() => setPreviewDoc(null)} className="text-slate-400 hover:text-white cursor-pointer">
+              <button onClick={() => setPreviewDoc(null)} className="text-slate-400 hover:text-white cursor-pointer shrink-0">
                 <X size={20} />
               </button>
             </div>
 
-            <div className="p-4 flex-1 bg-slate-100 flex flex-col items-center justify-center">
+            <div className="p-3 sm:p-4 flex-1 bg-slate-100 flex flex-col items-center justify-center min-h-0">
               <iframe 
                 src={previewDoc.url} 
                 title={previewDoc.name}
@@ -531,20 +536,20 @@ export default function PastorMeetingRecords({ userRole = 'Church Clerk' }) {
       {selectedMeeting && (
         <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-2xl w-full border border-slate-200 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="bg-slate-900 p-5 flex items-center justify-between text-white">
-              <div>
-                <span className="text-xs font-extrabold text-emerald-400 uppercase tracking-widest">
+            <div className="bg-slate-900 p-4 sm:p-5 flex items-center justify-between text-white gap-3 shrink-0">
+              <div className="min-w-0">
+                <span className="text-xs font-extrabold text-emerald-400 uppercase tracking-widest block truncate">
                   {selectedMeeting.meeting_ref} • {selectedMeeting.category}
                 </span>
-                <h3 className="font-extrabold text-base mt-0.5">{selectedMeeting.venue}</h3>
+                <h3 className="font-extrabold text-sm sm:text-base mt-0.5 truncate">{selectedMeeting.venue}</h3>
               </div>
-              <button onClick={() => setSelectedMeeting(null)} className="text-slate-400 hover:text-white cursor-pointer">
+              <button onClick={() => setSelectedMeeting(null)} className="text-slate-400 hover:text-white cursor-pointer shrink-0">
                 <X size={20} />
               </button>
             </div>
 
-            <div className="p-6 space-y-6 overflow-y-auto">
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200/80 text-xs">
+            <div className="p-4 sm:p-6 space-y-5 sm:space-y-6 overflow-y-auto flex-1">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200/80 text-xs">
                 <div>
                   <p className="text-xs font-extrabold text-slate-400 uppercase">Date</p>
                   <p className="font-extrabold text-slate-900 text-xs">{selectedMeeting.date}</p>
@@ -597,8 +602,8 @@ export default function PastorMeetingRecords({ userRole = 'Church Clerk' }) {
               {selectedMeeting.attendances && selectedMeeting.attendances.length > 0 && (
                 <div>
                   <h4 className="text-xs font-extrabold text-slate-900 uppercase tracking-wider mb-2.5">Logged Attendees</h4>
-                  <div className="border border-slate-200 rounded-xl overflow-hidden text-xs">
-                    <table className="w-full text-left">
+                  <div className="border border-slate-200 rounded-xl overflow-x-auto text-xs">
+                    <table className="w-full min-w-[460px] text-left">
                       <thead className="bg-slate-100 text-slate-700 font-extrabold text-xs">
                         <tr>
                           <th className="p-2.5 border-r border-slate-200">Member Name</th>
@@ -629,7 +634,7 @@ export default function PastorMeetingRecords({ userRole = 'Church Clerk' }) {
               )}
             </div>
 
-            <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-end">
+            <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-end shrink-0">
               <button 
                 onClick={() => setSelectedMeeting(null)} 
                 className="px-5 py-2 bg-slate-950 text-white text-xs font-bold rounded-xl hover:bg-slate-900 transition cursor-pointer"

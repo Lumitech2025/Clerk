@@ -179,7 +179,7 @@ const ElderDashboard = () => {
               
               {/* SECTION 1: ENLARGED KPI CARDS */}
               <section className="bg-white/90 p-3.5 sm:p-4 rounded-2xl border border-slate-200/90 shadow-2xs shrink-0">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
                   <StatCard 
                     title="Total Active Members" 
                     value={loading ? '...' : kpiStats.activeMembers.toLocaleString()} 
@@ -425,13 +425,17 @@ const ElderDashboard = () => {
 // Stat Card Component (Enhanced with min-h-[130px] & Darker/Bolder Title font)
 const StatCard = ({ title, value, icon: Icon, valueColor, iconBg }) => {
   return (
-    <div className="bg-white px-5 sm:px-6 py-5 sm:py-6 min-h-[115px] sm:min-h-[130px] rounded-2xl border border-slate-200/90 shadow-xs flex items-center justify-between">
-      <div>
-        <p className="text-xs font-black uppercase text-slate-700 tracking-wider">{title}</p>
-        <h3 className={`text-2xl sm:text-3xl lg:text-4xl font-black ${valueColor} mt-1.5 tracking-tight`}>{value}</h3>
+    <div className="bg-white px-3.5 sm:px-6 py-4 sm:py-6 min-h-[96px] sm:min-h-[130px] rounded-2xl border border-slate-200/90 shadow-xs flex items-center justify-between gap-2 min-w-0">
+      <div className="min-w-0">
+        <p className="text-[10px] sm:text-xs font-black uppercase text-slate-700 tracking-wider leading-tight">
+          {title}
+        </p>
+        <h3 className={`text-xl sm:text-3xl lg:text-4xl font-black ${valueColor} mt-1 sm:mt-1.5 tracking-tight truncate`}>
+          {value}
+        </h3>
       </div>
-      <div className={`p-3.5 sm:p-4 rounded-2xl ${iconBg}`}>
-        <Icon className="w-6 h-6 lg:w-7 lg:h-7" />
+      <div className={`p-2.5 sm:p-4 rounded-xl sm:rounded-2xl shrink-0 ${iconBg}`}>
+        <Icon className="w-4 h-4 sm:w-6 lg:w-7 sm:h-6 lg:h-7" />
       </div>
     </div>
   );

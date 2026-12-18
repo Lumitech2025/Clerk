@@ -19,15 +19,19 @@ import {
   Loader2
 } from 'lucide-react';
 
-// Stat Card Component
+// Stat Card Component (2 columns on phone, spacious on larger screens)
 const StatCard = ({ title, value, icon: Icon, color, bg }) => (
-  <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-    <div>
-      <p className="text-xs font-black text-slate-500 uppercase tracking-wider">{title}</p>
-      <h3 className={`text-3xl font-black ${color} mt-2 tracking-tight`}>{value}</h3>
+  <div className="bg-white p-3.5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-2 min-w-0">
+    <div className="min-w-0">
+      <p className="text-[10px] sm:text-xs font-black text-slate-500 uppercase tracking-wider leading-tight">
+        {title}
+      </p>
+      <h3 className={`text-xl sm:text-3xl font-black ${color} mt-1.5 sm:mt-2 tracking-tight truncate`}>
+        {value}
+      </h3>
     </div>
-    <div className={`p-4 rounded-xl ${bg}`}>
-      <Icon size={26} />
+    <div className={`p-2.5 sm:p-4 rounded-xl shrink-0 ${bg}`}>
+      <Icon className="w-4 h-4 sm:w-6 sm:h-6" />
     </div>
   </div>
 );
@@ -39,7 +43,7 @@ const MeetingsRecords = () => {
   // --- API DATA STATES ---
   const [meetings, setMeetings] = useState([]);
   const [boardAttendance, setBoardAttendance] = useState([]);
-  const [departments, setDepartments] = useState([]); // <--- Dynamic Departments List
+  const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -83,7 +87,8 @@ const MeetingsRecords = () => {
   const [attendanceEntry, setAttendanceEntry] = useState({
     meetingId: '',
     memberName: '',
-    departmentId: '', 
+    departmentId: '',
+    designation: '',
     status: 'PR',
     arrivalTime: '',
     departureTime: ''
@@ -96,7 +101,7 @@ const MeetingsRecords = () => {
       const [meetingsRes, matrixRes, deptsRes] = await Promise.all([
         API.get('/meetings/'),
         API.get('/meetings/board_attendance_matrix/'),
-        API.get('/departments/') // <--- Fetch Departments
+        API.get('/departments/')
       ]);
       setMeetings(meetingsRes.data.results || meetingsRes.data);
       setBoardAttendance(matrixRes.data);
@@ -181,6 +186,7 @@ const MeetingsRecords = () => {
         meeting: attendanceEntry.meetingId,
         member_name: attendanceEntry.memberName,
         department: attendanceEntry.departmentId || null,
+        designation: attendanceEntry.designation || '',
         status: attendanceEntry.status,
         arrival_time: attendanceEntry.arrivalTime || null,
         departure_time: attendanceEntry.departureTime || null
@@ -189,11 +195,11 @@ const MeetingsRecords = () => {
       await API.post('/meeting-attendances/', payload);
       setIsAttendanceModalOpen(false);
       
-      // Reset form
       setAttendanceEntry({
         meetingId: '',
         memberName: '',
         departmentId: '',
+        designation: '',
         status: 'PR',
         arrivalTime: '',
         departureTime: ''
@@ -258,7 +264,7 @@ const MeetingsRecords = () => {
   }
 
   return (
-    <div className="space-y-6 font-sans text-slate-800 antialiased">
+    <div className="space-y-4 sm:space-y-6 font-sans text-slate-800 antialiased min-w-0">
       {/* Print Dynamic CSS */}
       <style>{`
         @media print {
@@ -269,54 +275,54 @@ const MeetingsRecords = () => {
       `}</style>
 
       {error && (
-        <div className="p-4 bg-rose-50 border border-rose-200 text-rose-700 text-sm font-bold rounded-xl flex justify-between items-center">
+        <div className="p-4 bg-rose-50 border border-rose-200 text-rose-700 text-sm font-bold rounded-xl flex justify-between items-center gap-3">
           <span>{error}</span>
-          <button onClick={fetchMeetingsData} className="underline text-xs">Retry</button>
+          <button onClick={fetchMeetingsData} className="underline text-xs shrink-0 cursor-pointer">Retry</button>
         </div>
       )}
 
       {/* HEADER & TAB NAVIGATION */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 print:hidden">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 print:hidden">
         <div>
-          <h1 className="text-3xl font-black text-slate-900 tracking-tight">Meetings & Attendance Records</h1>
+          <h1 className="text-xl sm:text-3xl font-black text-slate-900 tracking-tight">Meetings & Attendance Records</h1>
         </div>
 
-        <div className="flex bg-slate-200/80 p-1.5 rounded-2xl border border-slate-300/80">
+        <div className="grid grid-cols-3 sm:flex bg-slate-200/80 p-1.5 rounded-2xl border border-slate-300/80 gap-1 w-full lg:w-auto">
           <button
             onClick={() => setActiveTab('meetings')}
-            className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition cursor-pointer ${
+            className={`flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
               activeTab === 'meetings' ? 'bg-white text-emerald-800 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <FileText size={18} />
-            <span>Meeting Records</span>
+            <FileText size={16} className="shrink-0" />
+            <span className="truncate">Meetings</span>
           </button>
           
           <button
             onClick={() => setActiveTab('attendance')}
-            className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition cursor-pointer ${
+            className={`flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
               activeTab === 'attendance' ? 'bg-white text-emerald-800 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Users size={18} />
-            <span>Attendance Log</span>
+            <Users size={16} className="shrink-0" />
+            <span className="truncate">Attendance</span>
           </button>
 
           <button
             onClick={() => setActiveTab('vault')}
-            className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition cursor-pointer ${
+            className={`flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
               activeTab === 'vault' ? 'bg-white text-emerald-800 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <FolderArchive size={18} />
-            <span>Documents</span>
+            <FolderArchive size={16} className="shrink-0" />
+            <span className="truncate">Documents</span>
           </button>
         </div>
       </div>
 
-      {/* KPI STATS BAR */}
+      {/* KPI STATS BAR (2 columns on phone, 4 columns on lg) */}
       {activeTab !== 'vault' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 print:hidden">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5 print:hidden">
           <StatCard title="Total Meetings" value={meetings.length} icon={Calendar} color="text-emerald-700" bg="bg-emerald-50" />
           <StatCard title="Minutes Confirmed" value={meetings.filter(m => m.minutes_doc).length} icon={FileCheck} color="text-blue-700" bg="bg-blue-50" />
           <StatCard title="Archived Documents" value={vaultDocuments.length} icon={FolderArchive} color="text-purple-700" bg="bg-purple-50" />
@@ -326,34 +332,34 @@ const MeetingsRecords = () => {
 
       {/* SEARCH AND CONTROLS BAR */}
       {activeTab !== 'vault' && (
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4 print:hidden">
+        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 sm:gap-4 print:hidden">
           <div className="relative w-full sm:w-96">
-            <Search size={20} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+            <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input 
               type="text"
               placeholder="Search ref, venue, doc name, date..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-base font-semibold focus:outline-none focus:border-emerald-500 focus:bg-white transition"
+              className="w-full pl-10 pr-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-base font-semibold focus:outline-none focus:border-emerald-500 focus:bg-white transition"
             />
           </div>
 
-          <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full sm:w-auto justify-end">
             {activeTab === 'meetings' && (
               <>
                 <button
                   onClick={() => setIsAttendanceModalOpen(true)}
-                  className="flex items-center gap-2 bg-slate-800 hover:bg-slate-900 text-white px-5 py-3 rounded-xl text-sm font-bold shadow-xs cursor-pointer"
+                  className="flex-1 sm:flex-initial flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-900 text-white px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl text-xs sm:text-sm font-bold shadow-xs cursor-pointer"
                 >
-                  <UserPlus size={18} />
+                  <UserPlus size={16} />
                   <span>Log Attendance</span>
                 </button>
                 <button 
                   onClick={() => setIsMeetingModalOpen(true)}
-                  className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-3 rounded-xl text-sm font-bold shadow-sm cursor-pointer"
+                  className="flex-1 sm:flex-initial flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl text-xs sm:text-sm font-bold shadow-sm cursor-pointer"
                 >
-                  <Plus size={18} />
-                  <span>Record New Meeting</span>
+                  <Plus size={16} />
+                  <span>New Meeting</span>
                 </button>
               </>
             )}
@@ -361,9 +367,9 @@ const MeetingsRecords = () => {
             {activeTab === 'attendance' && (
               <button
                 onClick={() => window.print()}
-                className="flex items-center gap-2 bg-slate-800 hover:bg-slate-900 text-white px-5 py-3 rounded-xl text-sm font-bold shadow-xs cursor-pointer"
+                className="w-full sm:w-auto flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-900 text-white px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl text-xs sm:text-sm font-bold shadow-xs cursor-pointer"
               >
-                <Printer size={18} />
+                <Printer size={16} />
                 <span>Print Attendance</span>
               </button>
             )}
@@ -374,21 +380,20 @@ const MeetingsRecords = () => {
       {/* TAB 1: OFFICIAL MEETINGS TABLE */}
       {activeTab === 'meetings' && (
         <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden print:hidden">
-          <div className="p-6 border-b border-slate-100">
-            <h2 className="text-lg font-bold text-slate-900">Official Meeting Records</h2>
-            
+          <div className="p-4 sm:p-6 border-b border-slate-100">
+            <h2 className="text-base sm:text-lg font-bold text-slate-900">Official Meeting Records</h2>
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full min-w-[760px] text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-black uppercase text-slate-600 tracking-wider">
-                  <th className="py-4 px-6">Meeting Ref & Date</th>
-                  <th className="py-4 px-6">Category</th>
-                  <th className="py-4 px-6">Leadership Team</th>
-                  <th className="py-4 px-6">Clerk</th>
-                  <th className="py-4 px-6">Agenda & Minutes Docs</th>
-                  <th className="py-4 px-6 text-right">Action</th>
+                  <th className="py-4 px-5">Meeting Ref & Date</th>
+                  <th className="py-4 px-5">Category</th>
+                  <th className="py-4 px-5">Leadership Team</th>
+                  <th className="py-4 px-5">Clerk</th>
+                  <th className="py-4 px-5">Agenda & Minutes Docs</th>
+                  <th className="py-4 px-5 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm font-medium text-slate-800">
@@ -404,7 +409,7 @@ const MeetingsRecords = () => {
                       onClick={() => setSelectedMeeting(meeting)}
                       className="hover:bg-slate-50/80 transition cursor-pointer"
                     >
-                      <td className="py-5 px-6">
+                      <td className="py-4 sm:py-5 px-5">
                         <div className="font-extrabold text-emerald-800 text-xs bg-emerald-50 px-2.5 py-1 rounded-md inline-block mb-1 border border-emerald-200">
                           {meeting.meeting_ref}
                         </div>
@@ -414,22 +419,22 @@ const MeetingsRecords = () => {
                         </div>
                       </td>
 
-                      <td className="py-5 px-6">
+                      <td className="py-4 sm:py-5 px-5">
                         <span className="bg-slate-100 text-slate-700 font-bold text-xs px-2.5 py-1 rounded-lg border border-slate-200">
                           {meeting.category}
                         </span>
                       </td>
 
-                      <td className="py-5 px-6">
+                      <td className="py-4 sm:py-5 px-5">
                         <div className="text-xs font-bold text-slate-900">Chair: <span className="font-medium text-slate-700">{meeting.chairperson}</span></div>
                         <div className="text-xs font-bold text-slate-900 mt-1">Pastor: <span className="font-medium text-slate-700">{meeting.pastor}</span></div>
                       </td>
 
-                      <td className="py-5 px-6 font-bold text-slate-800 text-sm">
+                      <td className="py-4 sm:py-5 px-5 font-bold text-slate-800 text-sm">
                         {meeting.clerk}
                       </td>
 
-                      <td className="py-5 px-6" onClick={(e) => e.stopPropagation()}>
+                      <td className="py-4 sm:py-5 px-5" onClick={(e) => e.stopPropagation()}>
                         <div className="flex flex-col gap-1.5">
                           {meeting.agenda_doc ? (
                             <a href={meeting.agenda_doc} download target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 hover:underline">
@@ -445,8 +450,8 @@ const MeetingsRecords = () => {
                         </div>
                       </td>
 
-                      <td className="py-5 px-6 text-right">
-                        <button className="p-2 text-slate-500 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+                      <td className="py-4 sm:py-5 px-5 text-right">
+                        <button className="p-2 text-slate-500 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-xl transition cursor-pointer">
                           <Eye size={16} />
                         </button>
                       </td>
@@ -459,64 +464,61 @@ const MeetingsRecords = () => {
       )}
 
       {/* TAB 2: ATTENDANCE TRACKER MATRIX */}
-        {activeTab === 'attendance' && (
-          <div id="printable-sheet" className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden p-6">
-            <div className="text-center border-b-2 border-slate-900 pb-5 mb-6">
-              <h2 className="text-xl font-black text-slate-900 uppercase">NEWLIFE ADVENTIST CHURCH, 5TH NGONG AVENUE, NAIROBI</h2>
-              <h3 className="text-lg font-bold text-slate-700 uppercase mt-1">2026 CHURCH BOARD ATTENDANCE TRACKER</h3>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse border border-slate-300">
-                <thead>
-                  <tr className="bg-slate-100 text-xs font-black uppercase text-slate-900">
-                    <th className="border border-slate-300 py-3 px-3 text-center">S/No.</th>
-                    <th className="border border-slate-300 py-3 px-4">NAME</th>
-                    <th className="border border-slate-300 py-3 px-4">DPT. / MINISTRY</th>
-                    <th className="border border-slate-300 py-3 px-4">DESIGNATION</th> {/* <--- NEW COLUMN */}
-                    <th className="border border-slate-300 py-3 px-3 text-center">TOTAL MEETINGS</th>
-                    <th className="border border-slate-300 py-3 px-3 text-center">PRESENT</th>
-                    <th className="border border-slate-300 py-3 px-3 text-center">%</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 text-sm font-semibold text-slate-900">
-                  {boardAttendance.map((row, index) => (
-                    <tr key={row.sNo || index} className="hover:bg-slate-50 transition">
-                      <td className="border border-slate-300 py-2.5 px-3 text-center font-bold">{row.sNo || index + 1}</td>
-                      <td className="border border-slate-300 py-2.5 px-4 font-bold">{row.name}</td>
-                      <td className="border border-slate-300 py-2.5 px-4 text-slate-700">{row.dept || row.department_name}</td>
-                      
-                      {/* Added Designation Cell */}
-                      <td className="border border-slate-300 py-2.5 px-4 font-bold text-emerald-800">
-                        {row.designation || row.role || 'Member'}
-                      </td>
-
-                      <td className="border border-slate-300 py-2.5 px-3 text-center font-black">{row.total_meetings}</td>
-                      <td className="border border-slate-300 py-2.5 px-3 text-center font-black">{row.present_count}</td>
-                      <td className="border border-slate-300 py-2.5 px-3 text-center font-black text-emerald-800">{row.percentage}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="mt-6 pt-4 border-t border-slate-300 flex flex-col sm:flex-row items-center justify-between text-xs font-bold text-slate-700">
-              <div>KEY: [PR] - Present | [AA] - Absent with Apology | [WA] - Absent without Apology</div>
-              <div className="font-extrabold text-slate-900">NEWLIFE CHURCH CLERK INFORMATION SYSTEM</div>
-            </div>
+      {activeTab === 'attendance' && (
+        <div id="printable-sheet" className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden p-4 sm:p-6">
+          <div className="text-center border-b-2 border-slate-900 pb-4 sm:pb-5 mb-5 sm:mb-6">
+            <h2 className="text-base sm:text-xl font-black text-slate-900 uppercase">NEWLIFE ADVENTIST CHURCH, 5TH NGONG AVENUE, NAIROBI</h2>
+            <h3 className="text-sm sm:text-lg font-bold text-slate-700 uppercase mt-1">2026 CHURCH BOARD ATTENDANCE TRACKER</h3>
           </div>
-        )}
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[680px] text-left border-collapse border border-slate-300">
+              <thead>
+                <tr className="bg-slate-100 text-xs font-black uppercase text-slate-900">
+                  <th className="border border-slate-300 py-3 px-3 text-center">S/No.</th>
+                  <th className="border border-slate-300 py-3 px-4">NAME</th>
+                  <th className="border border-slate-300 py-3 px-4">DPT. / MINISTRY</th>
+                  <th className="border border-slate-300 py-3 px-4">DESIGNATION</th>
+                  <th className="border border-slate-300 py-3 px-3 text-center">TOTAL MEETINGS</th>
+                  <th className="border border-slate-300 py-3 px-3 text-center">PRESENT</th>
+                  <th className="border border-slate-300 py-3 px-3 text-center">%</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 text-sm font-semibold text-slate-900">
+                {boardAttendance.map((row, index) => (
+                  <tr key={row.sNo || index} className="hover:bg-slate-50 transition">
+                    <td className="border border-slate-300 py-2.5 px-3 text-center font-bold">{row.sNo || index + 1}</td>
+                    <td className="border border-slate-300 py-2.5 px-4 font-bold">{row.name}</td>
+                    <td className="border border-slate-300 py-2.5 px-4 text-slate-700">{row.dept || row.department_name}</td>
+                    <td className="border border-slate-300 py-2.5 px-4 font-bold text-emerald-800">
+                      {row.designation || row.role || 'Member'}
+                    </td>
+                    <td className="border border-slate-300 py-2.5 px-3 text-center font-black">{row.total_meetings}</td>
+                    <td className="border border-slate-300 py-2.5 px-3 text-center font-black">{row.present_count}</td>
+                    <td className="border border-slate-300 py-2.5 px-3 text-center font-black text-emerald-800">{row.percentage}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="mt-6 pt-4 border-t border-slate-300 flex flex-col sm:flex-row items-center justify-between text-xs font-bold text-slate-700 gap-2 text-center sm:text-left">
+            <div>KEY: [PR] - Present | [AA] - Absent with Apology | [WA] - Absent without Apology</div>
+            <div className="font-extrabold text-slate-900">NEWLIFE CHURCH CLERK INFORMATION SYSTEM</div>
+          </div>
+        </div>
+      )}
 
       {/* TAB 3: MEETING DOCUMENT VAULT */}
       {activeTab === 'vault' && (
-        <div className="space-y-5 print:hidden">
-          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
+        <div className="space-y-4 sm:space-y-5 print:hidden">
+          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
             <div className="w-full md:w-auto">
-              <h2 className="text-xl font-black text-slate-900">Meeting Document Vault</h2>
+              <h2 className="text-lg sm:text-xl font-black text-slate-900">Meeting Document Vault</h2>
               <p className="text-xs font-semibold text-slate-500 mt-0.5">Filter, preview, download, or print official meeting records.</p>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full md:w-auto">
               <div className="relative w-full sm:w-64">
                 <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input 
@@ -533,7 +535,7 @@ const MeetingsRecords = () => {
                 <select
                   value={selectedCategory}
                   onChange={(e) => setSelectedCategory(e.target.value)}
-                  className="w-full sm:w-auto bg-slate-50 border border-slate-300 text-slate-900 text-xs font-bold rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-600 transition"
+                  className="w-full sm:w-auto bg-slate-50 border border-slate-300 text-slate-900 text-xs font-bold rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-600 transition cursor-pointer"
                 >
                   {meetingCategories.map((cat, index) => (
                     <option key={index} value={cat}>{cat}</option>
@@ -543,7 +545,7 @@ const MeetingsRecords = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 sm:gap-4">
             {vaultDocuments
               .filter(doc => selectedCategory === 'All Categories' || doc.category === selectedCategory)
               .filter(doc => doc.name.toLowerCase().includes(searchTerm.toLowerCase()))
@@ -554,14 +556,14 @@ const MeetingsRecords = () => {
                 >
                   <div>
                     <div className="flex items-center justify-between gap-1 mb-2">
-                      <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded tracking-wider ${
+                      <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded tracking-wider truncate ${
                         doc.type === 'Confirmed Minutes' ? 'bg-blue-50 text-blue-800 border border-blue-200' :
                         doc.type === 'Tabled Agenda' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' :
                         'bg-purple-50 text-purple-800 border border-purple-200'
                       }`}>
                         {doc.type}
                       </span>
-                      <span className="text-[10px] font-extrabold text-slate-500">{doc.date}</span>
+                      <span className="text-[10px] font-extrabold text-slate-500 shrink-0">{doc.date}</span>
                     </div>
 
                     <div 
@@ -629,21 +631,21 @@ const MeetingsRecords = () => {
       {isMeetingModalOpen && (
         <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-xl w-full border border-slate-200 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="bg-slate-900 p-5 flex items-center justify-between text-white">
-              <h3 className="font-bold text-base flex items-center gap-2">
+            <div className="bg-slate-900 p-4 sm:p-5 flex items-center justify-between text-white shrink-0">
+              <h3 className="font-bold text-sm sm:text-base flex items-center gap-2">
                 <Calendar className="text-emerald-400" size={20} /> Record New Meeting
               </h3>
               <button onClick={() => setIsMeetingModalOpen(false)} className="text-slate-400 hover:text-white cursor-pointer"><X size={20} /></button>
             </div>
 
-            <form onSubmit={handleMeetingSubmit} className="p-6 space-y-4 text-sm font-semibold overflow-y-auto">
-              <div className="grid grid-cols-2 gap-4">
+            <form onSubmit={handleMeetingSubmit} className="p-4 sm:p-6 space-y-4 text-sm font-semibold overflow-y-auto flex-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-slate-700 font-bold mb-1">Meeting Category *</label>
                   <select 
                     value={meetingForm.category}
                     onChange={(e) => setMeetingForm({...meetingForm, category: e.target.value})}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none cursor-pointer"
                   >
                     {meetingCategories.filter(c => c !== 'All Categories').map((c, i) => (
                       <option key={i} value={c}>{c}</option>
@@ -663,7 +665,7 @@ const MeetingsRecords = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-slate-700 font-bold mb-1">Date *</label>
                   <input type="date" required value={meetingForm.date} onChange={(e) => setMeetingForm({...meetingForm, date: e.target.value})} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none" />
@@ -679,7 +681,7 @@ const MeetingsRecords = () => {
                 <input type="text" placeholder="Main Boardroom" required value={meetingForm.venue} onChange={(e) => setMeetingForm({...meetingForm, venue: e.target.value})} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none" />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-slate-700 font-bold mb-1">Chairperson *</label>
                   <input type="text" placeholder="Chairperson Name" required value={meetingForm.chairperson} onChange={(e) => setMeetingForm({...meetingForm, chairperson: e.target.value})} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none" />
@@ -712,7 +714,7 @@ const MeetingsRecords = () => {
                 </div>
               </div>
 
-              <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-100">
+              <div className="pt-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 border-t border-slate-100">
                 <button type="button" onClick={() => setIsMeetingModalOpen(false)} className="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold cursor-pointer">Cancel</button>
                 <button type="submit" className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-xs cursor-pointer">Save Meeting</button>
               </div>
@@ -722,167 +724,163 @@ const MeetingsRecords = () => {
       )}
 
       {/* MODAL 2: LOG ATTENDANCE WITH DYNAMIC DEPARTMENT & DESIGNATION */}
-        {isAttendanceModalOpen && (
-          <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden">
-              <div className="bg-slate-900 p-5 flex items-center justify-between text-white">
-                <h3 className="font-bold text-base flex items-center gap-2">
-                  <UserPlus className="text-emerald-400" size={20} /> Log Meeting Attendance
-                </h3>
-                <button onClick={() => setIsAttendanceModalOpen(false)} className="text-slate-400 hover:text-white cursor-pointer"><X size={20} /></button>
+      {isAttendanceModalOpen && (
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="bg-slate-900 p-4 sm:p-5 flex items-center justify-between text-white shrink-0">
+              <h3 className="font-bold text-sm sm:text-base flex items-center gap-2">
+                <UserPlus className="text-emerald-400" size={20} /> Log Meeting Attendance
+              </h3>
+              <button onClick={() => setIsAttendanceModalOpen(false)} className="text-slate-400 hover:text-white cursor-pointer"><X size={20} /></button>
+            </div>
+
+            <form onSubmit={handleAttendanceSubmit} className="p-4 sm:p-6 space-y-4 text-sm font-semibold overflow-y-auto flex-1">
+              <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <p className="font-bold text-emerald-900 text-xs">Scan Physical Sheet</p>
+                  <p className="text-xs text-emerald-700">Upload sheet image to auto-process</p>
+                </div>
+                <label className="flex items-center justify-center gap-2 bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-2 rounded-lg text-xs font-bold cursor-pointer transition shrink-0">
+                  <Scan size={14} /> {isOcrScanning ? 'Processing...' : 'Scan Photo'}
+                  <input type="file" accept="image/*" onChange={handleOcrScan} className="hidden" />
+                </label>
               </div>
 
-              <form onSubmit={handleAttendanceSubmit} className="p-6 space-y-4 text-sm font-semibold">
-                <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between">
-                  <div>
-                    <p className="font-bold text-emerald-900 text-xs">Scan Physical Sheet</p>
-                    <p className="text-xs text-emerald-700">Upload sheet image to auto-process</p>
-                  </div>
-                  <label className="flex items-center gap-2 bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition">
-                    <Scan size={14} /> {isOcrScanning ? 'Processing...' : 'Scan Photo'}
-                    <input type="file" accept="image/*" onChange={handleOcrScan} className="hidden" />
-                  </label>
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">Select Meeting *</label>
+                <select 
+                  value={attendanceEntry.meetingId} 
+                  onChange={(e) => setAttendanceEntry({...attendanceEntry, meetingId: e.target.value})} 
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none cursor-pointer" 
+                  required
+                >
+                  <option value="">-- Choose Meeting --</option>
+                  {meetings.map(m => (
+                    <option key={m.id} value={m.id}>{m.meeting_ref} - {m.category} ({m.date})</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Member Name *</label>
+                  <input 
+                    type="text" 
+                    placeholder="Full Name" 
+                    required 
+                    value={attendanceEntry.memberName} 
+                    onChange={(e) => setAttendanceEntry({...attendanceEntry, memberName: e.target.value})} 
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none" 
+                  />
                 </div>
 
                 <div>
-                  <label className="block text-slate-700 font-bold mb-1">Select Meeting *</label>
-                  <select 
-                    value={attendanceEntry.meetingId} 
-                    onChange={(e) => setAttendanceEntry({...attendanceEntry, meetingId: e.target.value})} 
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none" 
+                  <label className="block text-slate-700 font-bold mb-1">Department *</label>
+                  <select
+                    value={attendanceEntry.departmentId}
+                    onChange={(e) => {
+                      const selectedDeptId = e.target.value;
+                      setAttendanceEntry({
+                        ...attendanceEntry, 
+                        departmentId: selectedDeptId,
+                        designation: ''
+                      });
+                    }}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none cursor-pointer"
                     required
                   >
-                    <option value="">-- Choose Meeting --</option>
-                    {meetings.map(m => (
-                      <option key={m.id} value={m.id}>{m.meeting_ref} - {m.category} ({m.date})</option>
+                    <option value="">-- Select Department --</option>
+                    {departments.map((dept) => (
+                      <option key={dept.id} value={dept.id}>
+                        {dept.name}
+                      </option>
                     ))}
                   </select>
                 </div>
+              </div>
 
-                {/* MEMBER NAME & DEPARTMENT */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-slate-700 font-bold mb-1">Member Name *</label>
-                    <input 
-                      type="text" 
-                      placeholder="Full Name" 
-                      required 
-                      value={attendanceEntry.memberName} 
-                      onChange={(e) => setAttendanceEntry({...attendanceEntry, memberName: e.target.value})} 
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none" 
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-slate-700 font-bold mb-1">Department *</label>
-                    <select
-                      value={attendanceEntry.departmentId}
-                      onChange={(e) => {
-                        const selectedDeptId = e.target.value;
-                        setAttendanceEntry({
-                          ...attendanceEntry, 
-                          departmentId: selectedDeptId,
-                          designation: '' // Reset designation when department changes
-                        });
-                      }}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-                      required
-                    >
-                      <option value="">-- Select Department --</option>
-                      {departments.map((dept) => (
-                        <option key={dept.id} value={dept.id}>
-                          {dept.name}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Designation / Role</label>
+                  <select
+                    value={attendanceEntry.designation || ''}
+                    onChange={(e) => setAttendanceEntry({...attendanceEntry, designation: e.target.value})}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none cursor-pointer"
+                    disabled={!attendanceEntry.departmentId}
+                  >
+                    <option value="">-- Select Designation --</option>
+                    {departments
+                      .find(d => String(d.id) === String(attendanceEntry.departmentId))
+                      ?.council_members?.map((member, idx) => (
+                        <option key={idx} value={member.role}>
+                          {member.role} ({member.name})
                         </option>
-                      ))}
-                    </select>
-                  </div>
+                      )) || (
+                        <>
+                          <option value="Leader / Head">Leader / Head</option>
+                          <option value="Chairman">Chairman</option>
+                          <option value="Secretary">Secretary</option>
+                          <option value="Treasurer">Treasurer</option>
+                          <option value="Council Member">Council Member</option>
+                        </>
+                      )}
+                  </select>
                 </div>
 
-                {/* DESIGNATION DROPDOWN & ATTENDANCE STATUS */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-slate-700 font-bold mb-1">Designation / Role</label>
-                    <select
-                      value={attendanceEntry.designation || ''}
-                      onChange={(e) => setAttendanceEntry({...attendanceEntry, designation: e.target.value})}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-                      disabled={!attendanceEntry.departmentId}
-                    >
-                      <option value="">-- Select Designation --</option>
-                      {/* Filter dynamic council roles for selected department */}
-                      {departments
-                        .find(d => String(d.id) === String(attendanceEntry.departmentId))
-                        ?.council_members?.map((member, idx) => (
-                          <option key={idx} value={member.role}>
-                            {member.role} ({member.name})
-                          </option>
-                        )) || (
-                          <>
-                            <option value="Leader / Head">Leader / Head</option>
-                            <option value="Chairman">Chairman</option>
-                            <option value="Secretary">Secretary</option>
-                            <option value="Treasurer">Treasurer</option>
-                            <option value="Council Member">Council Member</option>
-                          </>
-                        )}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-slate-700 font-bold mb-1">Attendance Status *</label>
-                    <select 
-                      value={attendanceEntry.status} 
-                      onChange={(e) => setAttendanceEntry({...attendanceEntry, status: e.target.value})} 
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-                    >
-                      <option value="PR">PR - Present</option>
-                      <option value="AA">AA - Absent with Apology</option>
-                      <option value="WA">WA - Absent without Apology</option>
-                    </select>
-                  </div>
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Attendance Status *</label>
+                  <select 
+                    value={attendanceEntry.status} 
+                    onChange={(e) => setAttendanceEntry({...attendanceEntry, status: e.target.value})} 
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none cursor-pointer"
+                  >
+                    <option value="PR">PR - Present</option>
+                    <option value="AA">AA - Absent with Apology</option>
+                    <option value="WA">WA - Absent without Apology</option>
+                  </select>
                 </div>
+              </div>
 
-                {/* ARRIVAL & DEPARTURE TIMES */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-slate-700 font-bold mb-1">Arrival Time</label>
-                    <input type="text" placeholder="e.g. 09:50 AM" value={attendanceEntry.arrivalTime} onChange={(e) => setAttendanceEntry({...attendanceEntry, arrivalTime: e.target.value})} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none" />
-                  </div>
-                  <div>
-                    <label className="block text-slate-700 font-bold mb-1">Departure Time</label>
-                    <input type="text" placeholder="e.g. 01:05 PM" value={attendanceEntry.departureTime} onChange={(e) => setAttendanceEntry({...attendanceEntry, departureTime: e.target.value})} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none" />
-                  </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Arrival Time</label>
+                  <input type="text" placeholder="e.g. 09:50 AM" value={attendanceEntry.arrivalTime} onChange={(e) => setAttendanceEntry({...attendanceEntry, arrivalTime: e.target.value})} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none" />
                 </div>
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Departure Time</label>
+                  <input type="text" placeholder="e.g. 01:05 PM" value={attendanceEntry.departureTime} onChange={(e) => setAttendanceEntry({...attendanceEntry, departureTime: e.target.value})} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none" />
+                </div>
+              </div>
 
-                <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-100">
-                  <button type="button" onClick={() => setIsAttendanceModalOpen(false)} className="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold cursor-pointer">Cancel</button>
-                  <button type="submit" className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-xs cursor-pointer">Save Entry</button>
-                </div>
-              </form>
-            </div>
+              <div className="pt-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 border-t border-slate-100">
+                <button type="button" onClick={() => setIsAttendanceModalOpen(false)} className="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold cursor-pointer">Cancel</button>
+                <button type="submit" className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-xs cursor-pointer">Save Entry</button>
+              </div>
+            </form>
           </div>
-        )}
+        </div>
+      )}
 
       {/* MODAL 3: PREVIEW DOCUMENT */}
       {previewDoc && (
         <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-4xl w-full border border-slate-200 shadow-2xl overflow-hidden h-[85vh] flex flex-col">
-            <div className="bg-slate-900 p-4 flex items-center justify-between text-white">
-              <div>
-                <p className="text-xs font-bold text-emerald-400">{previewDoc.category} ({previewDoc.date})</p>
-                <h3 className="font-extrabold text-base">{previewDoc.name}</h3>
+            <div className="bg-slate-900 p-4 flex items-center justify-between text-white gap-3 shrink-0">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-emerald-400 truncate">{previewDoc.category} ({previewDoc.date})</p>
+                <h3 className="font-extrabold text-sm sm:text-base truncate">{previewDoc.name}</h3>
               </div>
-              <button onClick={() => setPreviewDoc(null)} className="text-slate-400 hover:text-white cursor-pointer"><X size={20} /></button>
+              <button onClick={() => setPreviewDoc(null)} className="text-slate-400 hover:text-white cursor-pointer shrink-0"><X size={20} /></button>
             </div>
 
-            <div className="p-6 flex-1 bg-slate-100 flex flex-col items-center justify-center text-center">
+            <div className="p-4 sm:p-6 flex-1 bg-slate-100 flex flex-col items-center justify-center text-center min-h-0">
               <iframe 
                 src={previewDoc.url} 
                 title={previewDoc.name}
                 className="w-full h-full rounded-xl border border-slate-300 bg-white"
               />
 
-              <div className="flex gap-3 mt-4">
+              <div className="flex gap-3 mt-4 shrink-0">
                 <a href={previewDoc.url} download target="_blank" rel="noreferrer" className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl flex items-center gap-2">
                   <Download size={14} /> Download Document
                 </a>
@@ -896,16 +894,16 @@ const MeetingsRecords = () => {
       {selectedMeeting && (
         <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-2xl w-full border border-slate-200 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="bg-slate-900 p-5 flex items-center justify-between text-white">
-              <div>
-                <span className="text-xs font-bold text-emerald-400 uppercase tracking-widest">{selectedMeeting.meeting_ref} ({selectedMeeting.category})</span>
-                <h3 className="font-black text-lg">{selectedMeeting.venue}</h3>
+            <div className="bg-slate-900 p-4 sm:p-5 flex items-center justify-between text-white gap-3 shrink-0">
+              <div className="min-w-0">
+                <span className="text-xs font-bold text-emerald-400 uppercase tracking-widest block truncate">{selectedMeeting.meeting_ref} ({selectedMeeting.category})</span>
+                <h3 className="font-black text-base sm:text-lg truncate">{selectedMeeting.venue}</h3>
               </div>
-              <button onClick={() => setSelectedMeeting(null)} className="text-slate-400 hover:text-white cursor-pointer"><X size={20} /></button>
+              <button onClick={() => setSelectedMeeting(null)} className="text-slate-400 hover:text-white cursor-pointer shrink-0"><X size={20} /></button>
             </div>
 
-            <div className="p-6 space-y-6 overflow-y-auto">
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200/80 text-sm">
+            <div className="p-4 sm:p-6 space-y-5 sm:space-y-6 overflow-y-auto flex-1">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200/80 text-sm">
                 <div>
                   <p className="text-xs font-bold text-slate-500">Date</p>
                   <p className="font-black text-slate-900">{selectedMeeting.date}</p>
@@ -958,8 +956,8 @@ const MeetingsRecords = () => {
               {selectedMeeting.attendances && selectedMeeting.attendances.length > 0 && (
                 <div>
                   <h4 className="text-sm font-bold text-slate-900 mb-2">Logged Attendee List</h4>
-                  <div className="border border-slate-200 rounded-xl overflow-hidden">
-                    <table className="w-full text-left text-xs">
+                  <div className="border border-slate-200 rounded-xl overflow-x-auto">
+                    <table className="w-full min-w-[460px] text-left text-xs">
                       <thead className="bg-slate-100 text-slate-700 font-bold">
                         <tr>
                           <th className="p-2.5">Member Name</th>
@@ -990,7 +988,7 @@ const MeetingsRecords = () => {
               )}
             </div>
 
-            <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-end">
+            <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-end shrink-0">
               <button onClick={() => setSelectedMeeting(null)} className="px-5 py-2 bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer">Close</button>
             </div>
           </div>

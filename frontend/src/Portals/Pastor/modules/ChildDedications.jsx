@@ -15,16 +15,20 @@ import {
   AlertCircle 
 } from 'lucide-react';
 
-// Reusable KPI Stat Card Component
+// Reusable KPI Stat Card Component (2 columns on phone, spacious on larger screens)
 const KpiCard = ({ title, value, icon: Icon, valueColor, iconBg }) => {
   return (
-    <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-      <div>
-        <p className="text-xs font-black text-slate-500 uppercase tracking-wider">{title}</p>
-        <h3 className={`text-3xl font-black ${valueColor} mt-2 tracking-tight`}>{value}</h3>
+    <div className="bg-white p-3.5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-2 min-w-0">
+      <div className="min-w-0">
+        <p className="text-[10px] sm:text-xs font-black text-slate-500 uppercase tracking-wider leading-tight">
+          {title}
+        </p>
+        <h3 className={`text-xl sm:text-3xl font-black ${valueColor} mt-1.5 sm:mt-2 tracking-tight truncate`}>
+          {value}
+        </h3>
       </div>
-      <div className={`p-4 rounded-xl ${iconBg}`}>
-        <Icon size={24} />
+      <div className={`p-2.5 sm:p-4 rounded-xl shrink-0 ${iconBg}`}>
+        <Icon className="w-4 h-4 sm:w-6 sm:h-6" />
       </div>
     </div>
   );
@@ -99,18 +103,17 @@ const PastorChildDedications = () => {
   };
 
   return (
-    <div className="space-y-6 font-sans text-slate-800 antialiased">
+    <div className="space-y-4 sm:space-y-6 font-sans text-slate-800 antialiased min-w-0">
       
       {/* HEADER */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
         <div>
-          <h1 className="text-3xl font-black text-slate-900 tracking-tight">Child Dedications</h1>
-          
+          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">Child Dedications</h1>
         </div>
       </div>
 
-      {/* 1. TOP KPI STAT CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+      {/* 1. TOP KPI STAT CARDS (2 columns on phone, 4 columns on lg) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
         <KpiCard 
           title="Total Dedications" 
           value={totalDedications} 
@@ -142,9 +145,9 @@ const PastorChildDedications = () => {
       </div>
 
       {/* 2. SEARCH BAR */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-4">
-        <div className="relative flex-1 max-w-md">
-          <Search size={20} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-4">
+        <div className="relative flex-1 max-w-full sm:max-w-md">
+          <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input 
             type="text"
             placeholder="Search child, parents, pastor or phone..."
@@ -153,36 +156,35 @@ const PastorChildDedications = () => {
               setSearchTerm(e.target.value);
               setCurrentPage(1);
             }}
-            className="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-base font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-emerald-500 focus:bg-white transition"
+            className="w-full pl-10 pr-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-base font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-emerald-500 focus:bg-white transition"
           />
         </div>
       </div>
 
       {/* 3. CHILD DEDICATIONS REGISTER TABLE */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="p-6 border-b border-slate-100 flex items-center justify-between">
+        <div className="p-4 sm:p-6 border-b border-slate-100 flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Child Dedication Registry</h2>
-            
+            <h2 className="text-base sm:text-lg font-bold text-slate-900">Child Dedication Registry</h2>
           </div>
-          <span className="text-xs font-bold bg-slate-100 text-slate-700 px-3.5 py-1.5 rounded-lg">
-            {filteredDedications.length} Total Records
+          <span className="text-xs font-bold bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg shrink-0">
+            {filteredDedications.length} Records
           </span>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full min-w-[740px] text-left border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-xs font-black uppercase text-slate-600 tracking-wider">
-                <th className="py-4 px-6">Child Info</th>
-                <th className="py-4 px-6">Father's Name</th>
-                <th className="py-4 px-6">Mother's Name</th>
-                <th className="py-4 px-6">Parent Phone</th>
-                <th className="py-4 px-6">Officiating Minister</th>
-                <th className="py-4 px-6">Dedication Date</th>
+                <th className="py-4 px-5">Child Info</th>
+                <th className="py-4 px-5">Father's Name</th>
+                <th className="py-4 px-5">Mother's Name</th>
+                <th className="py-4 px-5">Parent Phone</th>
+                <th className="py-4 px-5">Officiating Minister</th>
+                <th className="py-4 px-5">Dedication Date</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-base font-normal">
+            <tbody className="divide-y divide-slate-100 text-sm sm:text-base font-normal">
               {isLoading ? (
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-slate-500 font-semibold">
@@ -222,39 +224,39 @@ const PastorChildDedications = () => {
                     <tr key={recordId} className="hover:bg-slate-50/70 transition">
                       
                       {/* Child Name & DOB */}
-                      <td className="py-4 px-6">
-                        <div className="font-bold text-slate-900 text-base">{childName}</div>
+                      <td className="py-4 px-5">
+                        <div className="font-bold text-slate-900 text-sm sm:text-base">{childName}</div>
                         <div className="text-xs font-semibold text-slate-500 mt-0.5">
                           DOB: {dob}
                         </div>
                       </td>
 
                       {/* Father's Name */}
-                      <td className="py-4 px-6 font-semibold text-slate-800 text-sm">
+                      <td className="py-4 px-5 font-semibold text-slate-800 text-sm">
                         {fatherName || '—'}
                       </td>
 
                       {/* Mother's Name */}
-                      <td className="py-4 px-6 font-semibold text-slate-800 text-sm">
+                      <td className="py-4 px-5 font-semibold text-slate-800 text-sm">
                         {motherName || '—'}
                       </td>
 
                       {/* Parent Phone */}
-                      <td className="py-4 px-6">
+                      <td className="py-4 px-5">
                         <div className="flex items-center gap-2 text-slate-700 text-sm font-semibold">
                           <Phone size={14} className="text-slate-400 shrink-0" /> {phone || '—'}
                         </div>
                       </td>
 
                       {/* Officiating Pastor */}
-                      <td className="py-4 px-6">
+                      <td className="py-4 px-5">
                         <div className="flex items-center gap-2 font-bold text-slate-800 text-sm">
                           <UserCheck size={16} className="text-emerald-600 shrink-0" /> {pastor}
                         </div>
                       </td>
 
                       {/* Dedication Date */}
-                      <td className="py-4 px-6">
+                      <td className="py-4 px-5">
                         <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm">
                           <Calendar size={14} className="text-slate-400 shrink-0" /> {dedicationDate}
                         </div>
@@ -276,25 +278,25 @@ const PastorChildDedications = () => {
 
         {/* PAGINATION FOOTER */}
         {!isLoading && !error && (
-          <div className="p-5 border-t border-slate-100 flex items-center justify-between text-sm font-semibold text-slate-600">
-            <div>
+          <div className="p-4 sm:p-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between text-xs sm:text-sm font-semibold text-slate-600 gap-3">
+            <div className="text-center sm:text-left">
               Showing <span className="font-extrabold text-slate-900">{filteredDedications.length > 0 ? startIndex + 1 : 0}</span> to <span className="font-extrabold text-slate-900">{Math.min(startIndex + itemsPerPage, filteredDedications.length)}</span> of <span className="font-extrabold text-slate-900">{filteredDedications.length}</span> entries
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
               <button
                 onClick={() => handlePageChange(currentPage - 1)}
                 disabled={currentPage === 1}
                 className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-transparent transition cursor-pointer"
               >
-                <ChevronLeft size={18} />
+                <ChevronLeft size={16} />
               </button>
 
               {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
                 <button
                   key={page}
                   onClick={() => handlePageChange(page)}
-                  className={`px-3.5 py-1.5 rounded-lg text-sm font-bold transition cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer ${
                     currentPage === page
                       ? 'bg-emerald-600 text-white'
                       : 'text-slate-700 border border-slate-200 hover:bg-slate-50'
@@ -309,7 +311,7 @@ const PastorChildDedications = () => {
                 disabled={currentPage === totalPages}
                 className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-transparent transition cursor-pointer"
               >
-                <ChevronRight size={18} />
+                <ChevronRight size={16} />
               </button>
             </div>
           </div>

@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Droplets, 
-  Users, 
   Award, 
   Clock, 
   Plus, 
@@ -10,37 +9,35 @@ import {
   Calendar, 
   Phone, 
   Mail, 
-  UserCheck, 
   MapPin, 
   X,
   ChevronLeft,
   ChevronRight,
   Send,
   Loader2,
-  FileText,
   Download,
   Printer,
   Edit,
-  Upload,
-  CheckSquare,
-  Square,
   MessageSquare,
   ClipboardList,
-  CheckCircle,
-  Heart
+  CheckCircle
 } from 'lucide-react';
 
 import API from '../../../api/api';
 
-// KPI Card Helper
+// KPI Card Helper (2-column friendly on phones, spacious on desktop)
 const KpiCard = ({ title, value, icon: Icon, valueColor, iconBg }) => (
-  <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
-    <div>
-      <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">{title}</p>
-      <h3 className={`text-3xl font-extrabold ${valueColor} mt-2 tracking-tight`}>{value}</h3>
+  <div className="bg-white p-3.5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-2 min-w-0">
+    <div className="min-w-0">
+      <p className="text-[10px] sm:text-xs font-bold text-slate-500 uppercase tracking-wider leading-tight">
+        {title}
+      </p>
+      <h3 className={`text-xl sm:text-3xl font-extrabold ${valueColor} mt-1.5 sm:mt-2 tracking-tight truncate`}>
+        {value}
+      </h3>
     </div>
-    <div className={`p-4 rounded-xl ${iconBg}`}>
-      <Icon size={24} />
+    <div className={`p-2.5 sm:p-4 rounded-xl shrink-0 ${iconBg}`}>
+      <Icon className="w-4 h-4 sm:w-6 sm:h-6" />
     </div>
   </div>
 );
@@ -283,49 +280,62 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
     setIsModalOpen(true);
   };
 
-  // Submit Handler (Create/Update)
- const handleSubmit = async (e) => {
+  // Submit Handler (Create/Update Baptism Record)
+  const handleFormSubmit = async (e) => {
     e.preventDefault();
     setSubmitting(true);
-    setErrorMessage('');
-    setSuccessMessage('');
 
     try {
-      const response = await fetch(`${API_BASE_URL}/`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: formData.full_name,
-          phone: formData.phone_number,
-          transferType: formData.transfer_type,
-          church: formData.church_name,
-          clerkContact: formData.clerk_contact,
-          baptismDate: formData.baptism_date || null,
-          secondReadingAvailability: formData.second_reading_availability,
-          stage: 'ACMS Initiation'
-        })
-      });
+      const hasFiles = Boolean(formData.baptismInfoForm || formData.baptismCard);
+      let payload;
+      let config = {};
 
-      if (response.ok) {
-        setSuccessMessage('Transfer request submitted successfully and logged in the system!');
-        setTimeout(() => {
-          setSuccessMessage('');
-          onClose();
-        }, 2000);
+      if (hasFiles) {
+        payload = new FormData();
+        payload.append('full_name', formData.fullName);
+        payload.append('gender', formData.gender);
+        payload.append('phone', formData.phone);
+        payload.append('email', formData.email || '');
+        payload.append('father_name', formData.fatherName || '');
+        payload.append('father_phone', formData.fatherPhone || '');
+        payload.append('mother_name', formData.motherName || '');
+        payload.append('mother_phone', formData.motherPhone || '');
+        payload.append('officiating_pastor', formData.officiatingPastor);
+        payload.append('place_of_baptism', formData.placeOfBaptism);
+        payload.append('baptism_date', formData.baptismDate);
+        payload.append('cbm_minute_no', formData.cbmMinuteNo || '');
+        payload.append('status', formData.status);
+        if (formData.baptismInfoForm) payload.append('baptism_info_form', formData.baptismInfoForm);
+        if (formData.baptismCard) payload.append('baptism_card', formData.baptismCard);
+        config = { headers: { 'Content-Type': 'multipart/form-data' } };
       } else {
-        const errorData = await response.json();
-        // Render field-level validation errors if present
-        if (typeof errorData === 'object') {
-          const messages = Object.entries(errorData)
-            .map(([field, msgs]) => `${field}: ${Array.isArray(msgs) ? msgs.join(', ') : msgs}`)
-            .join(' | ');
-          setErrorMessage(messages);
-        } else {
-          setErrorMessage(errorData.detail || 'Failed to submit request. Please verify your details.');
-        }
+        payload = {
+          full_name: formData.fullName,
+          gender: formData.gender,
+          phone: formData.phone,
+          email: formData.email || '',
+          father_name: formData.fatherName || '',
+          father_phone: formData.fatherPhone || '',
+          mother_name: formData.motherName || '',
+          mother_phone: formData.motherPhone || '',
+          officiating_pastor: formData.officiatingPastor,
+          place_of_baptism: formData.placeOfBaptism,
+          baptism_date: formData.baptismDate,
+          cbm_minute_no: formData.cbmMinuteNo || '',
+          status: formData.status,
+        };
       }
+
+      if (editingId) {
+        await API.patch(`/baptisms/${editingId}/`, payload, config);
+      } else {
+        await API.post('/baptisms/', payload, config);
+      }
+
+      setIsModalOpen(false);
+      fetchBaptisms();
     } catch (err) {
-      setErrorMessage('Network error: Unable to connect to the Church Clerk database server.');
+      alert(`Failed to save baptism record: ${err.response?.data?.detail || err.message}`);
     } finally {
       setSubmitting(false);
     }
@@ -424,10 +434,10 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
   const isAllCurrentPageSelected = currentRecords.length > 0 && currentRecords.every(r => selectedIds.includes(r.id));
 
   return (
-    <div className="space-y-6 font-sans text-slate-800 antialiased">
+    <div className="space-y-4 sm:space-y-6 font-sans text-slate-800 antialiased min-w-0">
       
-      {/* 1. KPI STAT CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+      {/* 1. KPI STAT CARDS (2 columns on phone, 4 columns on lg) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
         <KpiCard title="Total Baptisms" value={baptisms.length} icon={Droplets} valueColor="text-emerald-600" iconBg="bg-emerald-50 text-emerald-600" />
         <KpiCard title="Portal Requests" value={baptismRequests.length} icon={ClipboardList} valueColor="text-cyan-600" iconBg="bg-cyan-50 text-cyan-600" />
         <KpiCard title="Certificates Collected" value={baptisms.filter(b => b.status === 'Certificate Collected').length} icon={Award} valueColor="text-indigo-600" iconBg="bg-indigo-50 text-indigo-600" />
@@ -435,11 +445,11 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
       </div>
 
       {/* TOGGLE TAB SYSTEM: SWITCH BETWEEN REGISTER & MEMBER PORTAL REQUESTS */}
-      <div className="flex items-center justify-between bg-white p-2 rounded-2xl border border-slate-200 shadow-xs">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-xs">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             onClick={() => { setActiveTab('register'); setCurrentPage(1); }}
-            className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl font-extrabold text-xs transition cursor-pointer ${
+            className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3.5 sm:px-5 py-2.5 rounded-xl font-extrabold text-xs transition cursor-pointer ${
               activeTab === 'register'
                 ? 'bg-slate-900 text-white shadow'
                 : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -454,7 +464,7 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
 
           <button
             onClick={() => { setActiveTab('requests'); setCurrentPage(1); }}
-            className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl font-extrabold text-xs transition cursor-pointer ${
+            className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3.5 sm:px-5 py-2.5 rounded-xl font-extrabold text-xs transition cursor-pointer ${
               activeTab === 'requests'
                 ? 'bg-slate-900 text-white shadow'
                 : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -474,43 +484,43 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
       </div>
 
       {/* 2. FILTERS & EXPORT TOOLBAR */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col gap-4">
+      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col gap-4">
         
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
           
           {/* Search Bar */}
-          <div className="relative flex-1 max-w-md">
-            <Search size={20} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+          <div className="relative flex-1 max-w-full md:max-w-md">
+            <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input 
               type="text"
               placeholder={activeTab === 'register' ? "Search candidate, pastor, or phone..." : "Search applicant, phone, or email..."}
               value={searchTerm}
               onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
-              className="w-full pl-11 pr-4 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium focus:outline-none focus:border-emerald-500 focus:bg-white transition"
+              className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium focus:outline-none focus:border-emerald-500 focus:bg-white transition"
             />
           </div>
 
           {/* EXPORT & ACTION BUTTONS */}
-          <div className="flex items-center gap-3 w-fit">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full md:w-auto">
             {activeTab === 'register' && (
               <>
                 <button
                   onClick={handleExportCSV}
-                  className="flex items-center justify-center gap-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs px-4 py-2.5 rounded-xl shadow-xs transition cursor-pointer"
+                  className="flex-1 sm:flex-initial flex items-center justify-center gap-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs px-3.5 sm:px-4 py-2.5 rounded-xl shadow-xs transition cursor-pointer"
                 >
-                  <Download size={15} /> Export to Excel (CSV)
+                  <Download size={15} /> <span>Export CSV</span>
                 </button>
                 <button
                   onClick={handleExportPDF}
-                  className="flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-950 text-white font-semibold text-xs px-4 py-2.5 rounded-xl shadow-xs transition cursor-pointer"
+                  className="flex-1 sm:flex-initial flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-950 text-white font-semibold text-xs px-3.5 sm:px-4 py-2.5 rounded-xl shadow-xs transition cursor-pointer"
                 >
-                  <Printer size={15} /> Print / Export PDF
+                  <Printer size={15} /> <span>Print / PDF</span>
                 </button>
               </>
             )}
             <button 
               onClick={handleOpenCreateModal}
-              className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl text-xs font-bold shadow-xs transition cursor-pointer"
+              className="w-full sm:w-auto flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 sm:px-5 py-2.5 rounded-xl text-xs font-bold shadow-xs transition cursor-pointer"
             >
               <Plus size={16} />
               <span>Record Baptism</span>
@@ -520,13 +530,13 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
 
         {/* SECOND ROW FILTERS: Status, Venue, Date (Only active for register view) */}
         {activeTab === 'register' && (
-          <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-slate-100">
-            <div className="flex items-center gap-2 bg-slate-50 px-3 py-2 rounded-xl border border-slate-300">
-              <Filter size={16} className="text-slate-400" />
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 pt-3 border-t border-slate-100">
+            <div className="flex items-center gap-2 bg-slate-50 px-3 py-2 rounded-xl border border-slate-300 w-full sm:w-auto">
+              <Filter size={16} className="text-slate-400 shrink-0" />
               <select 
                 value={statusFilter} 
                 onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }}
-                className="bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer"
+                className="w-full bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer"
               >
                 <option value="All">All Statuses</option>
                 <option value="Processing">Processing</option>
@@ -536,12 +546,12 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
               </select>
             </div>
 
-            <div className="flex items-center gap-2 bg-slate-50 px-3 py-2 rounded-xl border border-slate-300">
-              <MapPin size={16} className="text-slate-400" />
+            <div className="flex items-center gap-2 bg-slate-50 px-3 py-2 rounded-xl border border-slate-300 w-full sm:w-auto">
+              <MapPin size={16} className="text-slate-400 shrink-0" />
               <select 
                 value={venueFilter} 
                 onChange={(e) => { setVenueFilter(e.target.value); setCurrentPage(1); }}
-                className="bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer"
+                className="w-full bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer"
               >
                 <option value="All">All Venues</option>
                 {uniqueVenues.map((v, i) => (
@@ -550,16 +560,16 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
               </select>
             </div>
 
-            <div className="flex items-center gap-2 bg-slate-50 px-3 py-2 rounded-xl border border-slate-300">
-              <Calendar size={16} className="text-slate-400" />
+            <div className="flex items-center gap-2 bg-slate-50 px-3 py-2 rounded-xl border border-slate-300 w-full sm:w-auto">
+              <Calendar size={16} className="text-slate-400 shrink-0" />
               <input 
                 type="date"
                 value={dateFilter}
                 onChange={(e) => { setDateFilter(e.target.value); setCurrentPage(1); }}
-                className="bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer"
+                className="w-full bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer"
               />
               {dateFilter && (
-                <button onClick={() => setDateFilter('')} className="text-slate-400 hover:text-slate-600">
+                <button onClick={() => setDateFilter('')} className="text-slate-400 hover:text-slate-600 shrink-0">
                   <X size={14} />
                 </button>
               )}
@@ -570,20 +580,20 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
 
       {/* 3. FLOATING BULK ACTION BAR */}
       {selectedIds.length > 0 && activeTab === 'register' && (
-        <div className="bg-slate-900 text-white p-4 rounded-2xl shadow-lg flex items-center justify-between border border-slate-800 animate-in fade-in duration-200">
+        <div className="bg-slate-900 text-white p-3.5 sm:p-4 rounded-2xl shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-slate-800">
           <div className="flex items-center gap-3">
-            <div className="bg-emerald-500 text-slate-950 font-extrabold text-xs px-2.5 py-1 rounded-lg">
+            <div className="bg-emerald-500 text-slate-950 font-extrabold text-xs px-2.5 py-1 rounded-lg shrink-0">
               {selectedIds.length} Selected
             </div>
             <span className="text-xs text-slate-300 font-medium">Participants selected across candidates register</span>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <button
               onClick={handleOpenBulkSmsModal}
-              className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer"
+              className="flex-1 sm:flex-initial flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer"
             >
               <Send size={14} />
-              <span>Send SMS to Selected ({selectedIds.length})</span>
+              <span>Send SMS ({selectedIds.length})</span>
             </button>
             <button
               onClick={() => setSelectedIds([])}
@@ -598,15 +608,15 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
       {/* TAB 1: BAPTISM REGISTER DATA TABLE */}
       {activeTab === 'register' && (
         <div className="bg-white rounded-2xl border border-slate-300 shadow-xs overflow-hidden">
-          <div className="p-5 border-b border-slate-200 flex items-center justify-between">
+          <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between gap-2">
             <h2 className="text-base font-bold text-slate-900">Baptism Register</h2>
-            <span className="text-xs font-bold bg-slate-100 text-slate-700 px-3 py-1 rounded-lg border border-slate-200">
-              {filteredBaptisms.length} Total Records
+            <span className="text-xs font-bold bg-slate-100 text-slate-700 px-3 py-1 rounded-lg border border-slate-200 shrink-0">
+              {filteredBaptisms.length} Records
             </span>
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse border-spacing-0">
+            <table className="w-full min-w-[820px] text-left border-collapse border-spacing-0">
               <thead>
                 <tr className="bg-slate-100 border-b border-slate-300 text-xs font-extrabold uppercase text-slate-600 tracking-wider">
                   <th className="py-3.5 px-3 border-r border-slate-200 text-center w-12">
@@ -654,7 +664,6 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
                         onClick={(e) => handleOpenEditModal(record, e)}
                         className={`hover:bg-slate-50 transition cursor-pointer ${isSelected ? 'bg-emerald-50/40' : ''}`}
                       >
-                        {/* Checkbox Selector */}
                         <td className="py-3.5 px-3 border-r border-slate-200 text-center" onClick={(e) => e.stopPropagation()}>
                           <input
                             type="checkbox"
@@ -664,49 +673,40 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
                           />
                         </td>
                         
-                        {/* Candidate Name */}
                         <td className="py-3.5 px-4 border-r border-slate-200 font-bold text-slate-900">
                           {record.full_name || record.fullName}
                         </td>
 
-                        {/* Gender */}
                         <td className="py-3.5 px-4 border-r border-slate-200 text-center font-semibold">
                           {record.gender}
                         </td>
 
-                        {/* Phone */}
                         <td className="py-3.5 px-4 border-r border-slate-200 font-semibold">
                           {record.phone}
                         </td>
 
-                        {/* Email */}
                         <td className="py-3.5 px-4 border-r border-slate-200 font-medium text-slate-600">
                           {record.email || 'N/A'}
                         </td>
 
-                        {/* Officiating Minister */}
                         <td className="py-3.5 px-4 border-r border-slate-200 font-semibold text-slate-800">
                           {record.officiating_pastor || record.officiatingPastor}
                         </td>
 
-                        {/* Baptism Date */}
                         <td className="py-3.5 px-4 border-r border-slate-200 font-semibold">
                           {record.baptism_date || record.baptismDate}
                         </td>
 
-                        {/* Venue */}
                         <td className="py-3.5 px-4 border-r border-slate-200 font-medium">
                           {record.place_of_baptism || record.placeOfBaptism}
                         </td>
 
-                        {/* Status Badge */}
                         <td className="py-3.5 px-4 border-r border-slate-200 text-center" onClick={(e) => e.stopPropagation()}>
                           <span className={`inline-block text-xs font-extrabold px-3 py-1 rounded-full border ${getStatusStyle(record.status)}`}>
                             {record.status}
                           </span>
                         </td>
 
-                        {/* Actions / Reminder */}
                         <td className="py-3.5 px-4 text-center" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center justify-center gap-2">
                             <button
@@ -726,7 +726,6 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
                             </button>
                           </div>
                         </td>
-
                       </tr>
                     );
                   })
@@ -746,17 +745,17 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
       {/* TAB 2: MEMBER PORTAL BAPTISM REQUESTS */}
       {activeTab === 'requests' && (
         <div className="bg-white rounded-2xl border border-slate-300 shadow-xs overflow-hidden">
-          <div className="p-5 border-b border-slate-200 flex items-center justify-between">
+          <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-bold text-slate-900">Baptism Requests</h2>
             </div>
-            <span className="text-xs font-bold bg-cyan-50 text-cyan-700 px-3 py-1 rounded-lg border border-cyan-200">
-              {filteredRequests.length} Pending Applications
+            <span className="text-xs font-bold bg-cyan-50 text-cyan-700 px-3 py-1 rounded-lg border border-cyan-200 shrink-0">
+              {filteredRequests.length} Pending
             </span>
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse border-spacing-0">
+            <table className="w-full min-w-[740px] text-left border-collapse border-spacing-0">
               <thead>
                 <tr className="bg-slate-100 border-b border-slate-300 text-xs font-extrabold uppercase text-slate-600 tracking-wider">
                   <th className="py-3.5 px-4 border-r border-slate-200">Candidate Name</th>
@@ -785,24 +784,20 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
                       className="hover:bg-cyan-50/30 transition cursor-pointer"
                       onClick={(e) => handleProcessRequest(req, e)}
                     >
-                      {/* Name */}
                       <td className="py-3.5 px-4 border-r border-slate-200 font-bold text-slate-900">
                         {req.full_name || req.fullName}
                       </td>
 
-                      {/* DOB */}
                       <td className="py-3.5 px-4 border-r border-slate-200 font-semibold text-slate-700">
                         {req.dob || req.date_of_birth || 'Not Specified'}
                       </td>
 
-                      {/* Gender */}
                       <td className="py-3.5 px-4 border-r border-slate-200 text-center font-semibold">
                         <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs ${req.gender === 'Female' ? 'bg-pink-50 text-pink-700 border border-pink-200' : 'bg-blue-50 text-blue-700 border border-blue-200'}`}>
                           {req.gender}
                         </span>
                       </td>
 
-                      {/* Phone */}
                       <td className="py-3.5 px-4 border-r border-slate-200 font-semibold text-slate-900">
                         <div className="flex items-center gap-1.5">
                           <Phone size={13} className="text-slate-400" />
@@ -810,7 +805,6 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
                         </div>
                       </td>
 
-                      {/* Email */}
                       <td className="py-3.5 px-4 border-r border-slate-200 font-medium text-slate-600">
                         <div className="flex items-center gap-1.5">
                           <Mail size={13} className="text-slate-400" />
@@ -818,14 +812,12 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
                         </div>
                       </td>
 
-                      {/* Marital Status */}
                       <td className="py-3.5 px-4 border-r border-slate-200 text-center font-semibold">
                         <span className="inline-block px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200 text-xs">
                           {req.maritalStatus || req.marital_status || 'Single'}
                         </span>
                       </td>
 
-                      {/* Action */}
                       <td className="py-3.5 px-4 text-center" onClick={(e) => e.stopPropagation()}>
                         <button
                           onClick={(e) => handleProcessRequest(req, e)}
@@ -851,8 +843,8 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
       )}
 
       {/* PAGINATION FOOTER */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-300 shadow-xs flex flex-col sm:flex-row items-center justify-between text-xs font-semibold text-slate-600 gap-4">
-        <div className="flex items-center gap-2">
+      <div className="bg-white p-4 rounded-2xl border border-slate-300 shadow-xs flex flex-col sm:flex-row items-center justify-between text-xs font-semibold text-slate-600 gap-3 sm:gap-4">
+        <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
           <span>Show</span>
           <select
             value={itemsPerPage}
@@ -871,7 +863,7 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
           <span>out of <strong className="text-slate-900">{activeRecordsList.length}</strong> records</span>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-center gap-1.5">
           <button
             onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
             disabled={currentPage === 1 || itemsPerPage === 'All'}
@@ -907,11 +899,11 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
       {/* MODAL: BULK / SINGLE SMS DISPATCH */}
       {isSmsModalOpen && (
         <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden flex flex-col">
-            <div className="bg-slate-900 p-5 flex items-center justify-between text-white">
+          <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="bg-slate-900 p-4 sm:p-5 flex items-center justify-between text-white shrink-0">
               <div className="flex items-center gap-3">
                 <MessageSquare size={20} className="text-emerald-400" />
-                <h3 className="font-bold text-base">
+                <h3 className="font-bold text-sm sm:text-base">
                   {smsTargetRecords.length === 1 ? 'Send SMS Notification' : `Dispatch SMS to ${smsTargetRecords.length} Recipients`}
                 </h3>
               </div>
@@ -920,14 +912,14 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
               </button>
             </div>
 
-            <div className="p-6 space-y-4">
+            <div className="p-4 sm:p-6 space-y-4 overflow-y-auto">
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Recipients List</label>
                 <div className="max-h-28 overflow-y-auto bg-slate-50 border border-slate-200 rounded-xl p-3 divide-y divide-slate-100">
                   {smsTargetRecords.map((r, i) => (
-                    <div key={i} className="py-1 flex items-center justify-between text-xs">
-                      <span className="font-bold text-slate-900">{r.full_name || r.fullName}</span>
-                      <span className="text-slate-500 font-mono">{r.phone}</span>
+                    <div key={i} className="py-1 flex items-center justify-between text-xs gap-2">
+                      <span className="font-bold text-slate-900 truncate">{r.full_name || r.fullName}</span>
+                      <span className="text-slate-500 font-mono shrink-0">{r.phone}</span>
                     </div>
                   ))}
                 </div>
@@ -945,7 +937,7 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
                 <p className="text-[11px] text-slate-400 mt-1">Dispatched directly through the SMS Gateway.</p>
               </div>
 
-              <div className="pt-2 flex items-center justify-end gap-3 border-t border-slate-100">
+              <div className="pt-2 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setIsSmsModalOpen(false)}
@@ -957,7 +949,7 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
                   type="button"
                   onClick={handleSendSms}
                   disabled={sendingSms || !smsMessage.trim()}
-                  className="flex items-center gap-2 px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer"
+                  className="flex items-center justify-center gap-2 px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer"
                 >
                   {sendingSms ? <Loader2 className="animate-spin" size={14} /> : <Send size={14} />}
                   <span>{sendingSms ? 'Dispatching...' : 'Send Message Now'}</span>
@@ -973,10 +965,10 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
         <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-2xl w-full border border-slate-200 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
             
-            <div className="bg-slate-900 p-5 flex items-center justify-between text-white shrink-0">
+            <div className="bg-slate-900 p-4 sm:p-5 flex items-center justify-between text-white shrink-0">
               <div className="flex items-center gap-3">
                 <Droplets size={20} className="text-emerald-400" />
-                <h3 className="font-bold text-base">{editingId ? 'Edit / Finalize Baptism Record' : 'Record New Baptism'}</h3>
+                <h3 className="font-bold text-sm sm:text-base">{editingId ? 'Edit / Finalize Baptism Record' : 'Record New Baptism'}</h3>
               </div>
               <button 
                 onClick={() => setIsModalOpen(false)} 
@@ -986,11 +978,11 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
               </button>
             </div>
 
-            <form onSubmit={handleFormSubmit} className="p-6 space-y-4 text-xs font-semibold overflow-y-auto flex-1">
+            <form onSubmit={handleFormSubmit} className="p-4 sm:p-6 space-y-4 text-xs font-semibold overflow-y-auto flex-1">
               
               <div className="border-b border-slate-100 pb-2 font-bold text-emerald-700 uppercase tracking-wider">Candidate Details</div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-slate-800 font-bold mb-1">Full Name *</label>
                   <input 
@@ -1012,7 +1004,7 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-slate-800 font-bold mb-1">Phone Number *</label>
                   <input 
@@ -1034,7 +1026,7 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
 
               <div className="border-b border-slate-100 pb-2 pt-2 font-bold text-emerald-700 uppercase tracking-wider">Parents Info</div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-slate-800 font-bold mb-1">Father's Name</label>
                   <input 
@@ -1053,7 +1045,7 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-slate-800 font-bold mb-1">Mother's Name</label>
                   <input 
@@ -1074,7 +1066,7 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
 
               <div className="border-b border-slate-100 pb-2 pt-2 font-bold text-emerald-700 uppercase tracking-wider">Ceremony & Document Uploads</div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-slate-800 font-bold mb-1">Officiating Pastor *</label>
                   <input 
@@ -1128,7 +1120,7 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
               </div>
 
               {/* TWO COLUMN GRID: File Uploads */}
-              <div className="grid grid-cols-2 gap-4 pt-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                 <div>
                   <label className="block text-slate-800 font-bold mb-1">Baptism Info Form</label>
                   <input 
@@ -1147,7 +1139,7 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
                 </div>
               </div>
 
-              <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-100 mt-4">
+              <div className="pt-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 border-t border-slate-100 mt-4">
                 <button 
                   type="button" 
                   onClick={() => setIsModalOpen(false)}
@@ -1158,7 +1150,7 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
                 <button 
                   type="submit" 
                   disabled={submitting}
-                  className="flex items-center gap-2 px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer disabled:bg-emerald-400"
+                  className="flex items-center justify-center gap-2 px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer disabled:bg-emerald-400"
                 >
                   {submitting && <Loader2 className="animate-spin" size={14} />}
                   <span>{submitting ? 'Saving...' : editingId ? 'Update Record' : 'Save Record'}</span>

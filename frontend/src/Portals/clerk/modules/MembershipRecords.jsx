@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import * as XLSX from 'xlsx';
 import API from '../../../api/api';
 import { 
   Users, 
@@ -22,18 +23,56 @@ import {
   Printer,
   ArrowDownLeft,
   ArrowUpRight,
-  MapPin,
-  UserCheck,
   CheckCircle2,
   Clock,
   Send,
   FileCheck2,
-  Inbox,
-  Sparkles,
   Filter,
   Eye,
   Plus
 } from 'lucide-react';
+
+// --- HELPER: PARSE EXCEL DATES SAFELY (IGNORING ACMS 1800/1900 PLACEHOLDERS) ---
+const formatAcmsDate = (rawVal) => {
+  if (!rawVal) return null;
+
+  let dateObj = null;
+  if (typeof rawVal === 'number') {
+    const parsed = XLSX.SSF.parse_date_code(rawVal);
+    if (parsed && parsed.y > 1910) {
+      dateObj = new Date(Date.UTC(parsed.y, parsed.m - 1, parsed.d));
+    }
+  } else {
+    const str = String(rawVal).trim();
+    if (!str || str === 'NaN' || str === 'None') return null;
+    const parts = str.split('/');
+    if (parts.length === 3) {
+      const m = parseInt(parts[0], 10);
+      const d = parseInt(parts[1], 10);
+      const y = parseInt(parts[2], 10);
+      if (y > 1910 && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        dateObj = new Date(Date.UTC(y, m - 1, d));
+      }
+    } else {
+      const attempt = new Date(str);
+      if (!isNaN(attempt.getTime()) && attempt.getUTCFullYear() > 1910) {
+        dateObj = attempt;
+      }
+    }
+  }
+
+  if (!dateObj || isNaN(dateObj.getTime())) return null;
+  return dateObj.toISOString().split('T')[0];
+};
+
+// --- HELPER: MAP ACMS "LAST TRANSACTION" TO PORTAL JOINING METHOD ---
+const mapAcmsJoiningMethod = (rawTransaction) => {
+  const val = String(rawTransaction || '').trim().toLowerCase();
+  if (val.includes('baptism')) return 'Baptism';
+  if (val.includes('transfer')) return 'Transfer';
+  if (val.includes('adjustment') || val.includes('profession')) return 'Profession of Faith';
+  return 'Transfer';
+};
 
 export default function MembershipRecords() {
   // 'all' | 'transfers' | 'baptisms' | 'pof'
@@ -60,23 +99,23 @@ export default function MembershipRecords() {
   // Search, Filter & Pagination State
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedYear, setSelectedYear] = useState('All');
+  const [selectedGender, setSelectedGender] = useState('All');
+  const [baptisedByFilter, setBaptisedByFilter] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
   const [totalCount, setTotalCount] = useState(0);
 
   // Filter State for Transfer Requests View
-  const [requestTypeFilter, setRequestTypeFilter] = useState('All'); // 'All' | 'Incoming' | 'Outgoing'
+  const [requestTypeFilter, setRequestTypeFilter] = useState('All');
   const [requestStatusFilter, setRequestStatusFilter] = useState('All');
 
-  // Count pending transfer requests for notification badge
   const pendingRequestsCount = transferRequests.filter(r => r.status === 'Pending' || r.status === 'In Progress').length;
 
-  // Archival File Upload State
-  const [archiveForm, setArchiveForm] = useState({
-    year: '2026',
-    registerType: 'All Members Roll',
-    file: null
-  });
+  // ACMS Excel Import State
+  const [acmsFile, setAcmsFile] = useState(null);
+  const [parsedAcmsRecords, setParsedAcmsRecords] = useState([]);
+  const [isParsingExcel, setIsParsingExcel] = useState(false);
+  const [importProgress, setImportProgress] = useState({ current: 0, total: 0, status: '' });
 
   // Transfer Request Form State
   const [transferRequestForm, setTransferRequestForm] = useState({
@@ -97,6 +136,7 @@ export default function MembershipRecords() {
 
   // Member Registration Form State
   const [memberForm, setMemberForm] = useState({
+    memberNumber: '',
     joiningMethod: 'Baptism',
     fullName: '',
     dob: '',
@@ -129,6 +169,133 @@ export default function MembershipRecords() {
     homeChurch: 'Newlife SDA Church'
   });
 
+  // --- ACMS EXCEL PARSER & FILTER FUNCTION ---
+  const handleAcmsExcelSelect = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setAcmsFile(file);
+    setIsParsingExcel(true);
+    setImportProgress({ current: 0, total: 0, status: '' });
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: 'array' });
+      const sheetName = workbook.SheetNames.includes('ACMS') ? 'ACMS' : workbook.SheetNames[0];
+      const worksheet = workbook.Sheets[sheetName];
+      const rawRows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+
+      const cleaned = rawRows
+        .filter((row) => String(row['Full Name'] || row['Name'] || '').trim() !== '')
+        .map((row) => {
+          const firstName = String(row['Name'] || '').trim();
+          const lastName = String(row['Last Name'] || '').trim();
+          const fullName = String(row['Full Name'] || `${firstName} ${lastName}`).trim();
+
+          const rawPhone = String(row['Cellular'] || row['Phone'] || '').trim();
+          const cleanPhone = rawPhone ? rawPhone.replace(/\s+/g, ' ') : '';
+
+          const rawGender = String(row['Gender'] || '').trim();
+          const gender = ['Male', 'Female'].includes(rawGender) ? rawGender : (rawGender || 'Male');
+
+          const moveDate = formatAcmsDate(row['Last move date']);
+          const baptismDate = formatAcmsDate(row['Baptism date']);
+          const dob = formatAcmsDate(row['Birth Date']);
+
+          const yearJoined = moveDate
+            ? moveDate.slice(0, 4)
+            : baptismDate
+              ? baptismDate.slice(0, 4)
+              : '2026';
+
+          const joiningMethod = mapAcmsJoiningMethod(row['Last transaction']);
+          const rawChurch = String(row['Church'] || '').trim();
+          const homeChurch = rawChurch.toLowerCase().includes('newlife')
+            ? 'Newlife SDA Church'
+            : (rawChurch || 'Newlife SDA Church');
+
+          return {
+            member_number: String(row['Person code'] || '').trim(),
+            full_name: fullName,
+            gender,
+            date_of_birth: dob,
+            citizenship: String(row['Country of Birth'] || 'Kenyan').trim() === 'Kenya'
+              ? 'Kenyan'
+              : (String(row['Country of Birth'] || '').trim() || 'Kenyan'),
+            phone_number: cleanPhone,
+            email: String(row['Email'] || '').trim(),
+            father_name: String(row["Father's Name"] || '').trim(),
+            mother_name: String(row["Mother's name"] || '').trim(),
+            joining_method: joiningMethod,
+            home_church: homeChurch,
+            year_joined: yearJoined,
+            baptism_date: baptismDate,
+            officiating_pastor: String(row['Baptism by'] || '').trim(),
+            baptism_location: String(row['Baptism Place'] || '').trim(),
+            last_move_date: moveDate,
+            transfer_type: 'Transfer In',
+            transfer_status: '2nd Reading / Transfer Granted',
+            is_active: true
+          };
+        });
+
+      setParsedAcmsRecords(cleaned);
+    } catch (err) {
+      console.error('Error parsing ACMS Excel file:', err);
+      alert('Failed to read the Excel file. Please ensure it is a valid .xlsx, .xls, or .csv file.');
+      setParsedAcmsRecords([]);
+    } finally {
+      setIsParsingExcel(false);
+    }
+  };
+
+  // --- BATCH UPLOAD FILTERED ACMS RECORDS TO BACKEND ---
+  const handleConfirmAcmsImport = async () => {
+    if (!parsedAcmsRecords.length) return;
+
+    setIsSubmitting(true);
+    const batchSize = 500;
+    const total = parsedAcmsRecords.length;
+    setImportProgress({ current: 0, total, status: 'Uploading filtered ACMS records...' });
+
+    try {
+      for (let i = 0; i < total; i += batchSize) {
+        const batch = parsedAcmsRecords.slice(i, i + batchSize);
+        await API.post('member-records/bulk-import/', {
+          records: batch,
+          replace_all: i === 0,
+        });
+        setImportProgress({
+          current: Math.min(i + batchSize, total),
+          total,
+          status: `Imported ${Math.min(i + batchSize, total).toLocaleString()} of ${total.toLocaleString()} members...`
+        });
+      }
+
+      setImportProgress({
+        current: total,
+        total,
+        status: `Successfully imported ${total.toLocaleString()} ACMS members!`
+      });
+
+      await fetchMembers();
+      setTimeout(() => {
+        setIsUploadArchiveModalOpen(false);
+        setAcmsFile(null);
+        setParsedAcmsRecords([]);
+        setImportProgress({ current: 0, total: 0, status: '' });
+      }, 1200);
+    } catch (err) {
+      console.error('Bulk import error:', err);
+      alert(
+        `Import interrupted: ${err.response?.data?.detail || err.message}. ` +
+        'Ensure the backend bulk-import endpoint is active.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   // Fetch Member Records & Transfer Requests
   const fetchMembers = useCallback(async () => {
     setIsLoading(true);
@@ -143,69 +310,7 @@ export default function MembershipRecords() {
         if (requestTypeFilter !== 'All') params.request_type = requestTypeFilter;
         if (requestStatusFilter !== 'All') params.status = requestStatusFilter;
 
-        const response = await API.get('transfer-requests/', { params }).catch(() => {
-          return {
-            data: {
-              results: [
-                {
-                  id: 1,
-                  acms_ref: 'ACMS-2026-TR-0891',
-                  member_name: 'David Omondi Otieno',
-                  phone_number: '+254 712 345 678',
-                  email: 'david.otieno@gmail.com',
-                  request_type: 'Incoming',
-                  other_church: 'Nairobi Central SDA Church',
-                  conference: 'Central Kenya Conference',
-                  status: 'In Progress',
-                  current_stage: '1st Reading Completed',
-                  cbm_minute: 'CBM/MIN/04/2026',
-                  board_minute: 'BRD/03/2026',
-                  request_date: '2026-09-12',
-                  first_reading_date: '2026-09-19',
-                  second_reading_date: '2026-09-26',
-                  reason: 'Relocated family residence closer to Kilimani/Woodley area.'
-                },
-                {
-                  id: 2,
-                  acms_ref: 'ACMS-2026-TR-0912',
-                  member_name: 'Grace Wanjiku Mwangi',
-                  phone_number: '+254 722 987 654',
-                  email: 'g.wanjiku@yahoo.com',
-                  request_type: 'Outgoing',
-                  other_church: 'Karengata SDA Church',
-                  conference: 'Central Kenya Conference',
-                  status: 'Pending',
-                  current_stage: 'Board Approval Pending',
-                  cbm_minute: '',
-                  board_minute: '',
-                  request_date: '2026-09-28',
-                  first_reading_date: null,
-                  second_reading_date: null,
-                  reason: 'Transferring membership following marital union.'
-                },
-                {
-                  id: 3,
-                  acms_ref: 'ACMS-2026-TR-0743',
-                  member_name: 'Samuel Kiprop Cheruiyot',
-                  phone_number: '+254 733 112 233',
-                  email: 'cheruiyot.sam@outlook.com',
-                  request_type: 'Incoming',
-                  other_church: 'Eldoret West SDA Church',
-                  conference: 'Western Kenya Conference',
-                  status: 'Approved',
-                  current_stage: '2nd Reading Passed (Awaiting ACMS Sync)',
-                  cbm_minute: 'CBM/MIN/08/2026',
-                  board_minute: 'BRD/07/2026',
-                  request_date: '2026-08-01',
-                  first_reading_date: '2026-08-15',
-                  second_reading_date: '2026-08-22',
-                  reason: 'Job transfer to Nairobi HQ office.'
-                }
-              ],
-              count: 3
-            }
-          };
-        });
+        const response = await API.get('transfer-requests/', { params });
 
         if (response.data && Array.isArray(response.data.results)) {
           setTransferRequests(response.data.results);
@@ -221,10 +326,13 @@ export default function MembershipRecords() {
         const params = {
           page: currentPage,
           page_size: itemsPerPage,
+          ordering: 'full_name',
         };
 
         if (searchTerm) params.search = searchTerm;
         if (selectedYear !== 'All') params.year_joined = selectedYear;
+        if (selectedGender !== 'All') params.gender = selectedGender;
+        if (baptisedByFilter.trim()) params.baptised_by = baptisedByFilter.trim();
 
         if (activeSubTab === 'transfers') {
           params.joining_method = 'Transfer';
@@ -234,7 +342,7 @@ export default function MembershipRecords() {
         if (activeSubTab === 'pof') params.joining_method = 'Profession of Faith';
 
         const response = await API.get('member-records/', { params });
-        
+
         if (response.data && Array.isArray(response.data.results)) {
           setMembers(response.data.results);
           setTotalCount(response.data.count);
@@ -252,7 +360,18 @@ export default function MembershipRecords() {
     } finally {
       setIsLoading(false);
     }
-  }, [currentPage, itemsPerPage, searchTerm, selectedYear, activeSubTab, transferDirection, requestTypeFilter, requestStatusFilter]);
+  }, [
+    currentPage,
+    itemsPerPage,
+    searchTerm,
+    selectedYear,
+    selectedGender,
+    baptisedByFilter,
+    activeSubTab,
+    transferDirection,
+    requestTypeFilter,
+    requestStatusFilter,
+  ]);
 
   useEffect(() => {
     fetchMembers();
@@ -267,10 +386,6 @@ export default function MembershipRecords() {
   const handleTransferRequestInputChange = (e) => {
     const { name, value } = e.target;
     setTransferRequestForm(prev => ({ ...prev, [name]: value }));
-  };
-
-  const handleFileUpload = (field, file) => {
-    setMemberForm(prev => ({ ...prev, [field]: file }));
   };
 
   // Export to CSV/Excel
@@ -315,16 +430,19 @@ export default function MembershipRecords() {
     let rows = [];
 
     if (activeSubTab === 'all') {
-      headers = ['S/No', 'Member Name', 'Gender', 'Phone Number', 'Method of Entry', 'Home Church', 'Year Joined', 'Status'];
+      headers = ['S/No.', 'Member No.', 'Full Name', 'Gender', 'Birthdate', 'Phone', 'Method of Entry', 'Baptism Date', 'Baptism Place', 'Baptised By', 'Last Move Date'];
       rows = members.map((m, idx) => [
         idx + 1,
+        `"${m.member_number || '—'}"`,
         `"${m.full_name || ''}"`,
         `"${m.gender || ''}"`,
-        `"${m.phone_number || ''}"`,
+        `"${m.date_of_birth || '—'}"`,
+        `"${m.phone_number || '—'}"`,
         `"${m.joining_method || ''}"`,
-        `"${m.home_church || ''}"`,
-        `"${m.year_joined || ''}"`,
-        `"${m.is_active ? 'Active' : 'Inactive'}"`
+        `"${m.baptism_date || '—'}"`,
+        `"${m.baptism_location || '—'}"`,
+        `"${m.officiating_pastor || '—'}"`,
+        `"${m.joining_method === 'Transfer' ? (m.second_reading_date || m.date_joined || '—') : '—'}"`
       ]);
     } else if (activeSubTab === 'transfers') {
       headers = ['Member Name', 'Transfer Direction', 'Status Progress', 'Incoming Church', 'Outgoing Church', 'CBM Min No.', '1st Reading', '2nd Reading / Approved'];
@@ -366,14 +484,12 @@ export default function MembershipRecords() {
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
 
-    let title = isRequests 
+    const title = isRequests 
       ? 'ACMS MEMBERSHIP TRANSFER REQUESTS LEDGER' 
       : activeSubTab.toUpperCase() + (activeSubTab === 'transfers' ? ` (${transferDirection.toUpperCase()})` : '') + ' REGISTRY REPORT';
     
-    let tableHtml = '';
-
-    if (isRequests) {
-      tableHtml = `
+    const tableHtml = isRequests
+      ? `
         <table>
           <thead>
             <tr>
@@ -402,37 +518,35 @@ export default function MembershipRecords() {
             `).join('')}
           </tbody>
         </table>
-      `;
-    } else {
-      tableHtml = `
+      `
+      : `
         <table>
           <thead>
             <tr>
+              <th>Member No.</th>
               <th>Member Name</th>
-              <th>Status Progress</th>
-              <th>Church</th>
-              <th>CBM Min No.</th>
-              <th>Board Approval Date</th>
-              <th>1st Reading</th>
-              <th>2nd Reading / Voted</th>
+              <th>Gender</th>
+              <th>Phone</th>
+              <th>Entry Method</th>
+              <th>Home Church</th>
+              <th>Year</th>
             </tr>
           </thead>
           <tbody>
             ${members.map(m => `
               <tr>
+                <td style="font-family: monospace;">${m.member_number || '—'}</td>
                 <td><strong>${m.full_name}</strong></td>
-                <td>${m.transfer_status || 'Request Made'}</td>
-                <td>${transferDirection === 'incoming' ? (m.origin_church || 'N/A') : (m.target_church || 'N/A')}</td>
-                <td>${m.cbm_minute || '—'}</td>
-                <td>${m.board_meeting_date || '—'}</td>
-                <td>${m.first_reading_date || '—'}</td>
-                <td>${m.second_reading_date || '—'}</td>
+                <td>${m.gender}</td>
+                <td>${m.phone_number || 'N/A'}</td>
+                <td>${m.joining_method}</td>
+                <td>${m.home_church}</td>
+                <td>${m.year_joined}</td>
               </tr>
             `).join('')}
           </tbody>
         </table>
       `;
-    }
 
     printWindow.document.write(`
       <!DOCTYPE html>
@@ -473,6 +587,7 @@ export default function MembershipRecords() {
 
     try {
       const formData = new FormData();
+      if (memberForm.memberNumber) formData.append('member_number', memberForm.memberNumber);
       formData.append('full_name', memberForm.fullName);
       formData.append('gender', memberForm.gender);
       if (memberForm.dob) formData.append('date_of_birth', memberForm.dob);
@@ -547,47 +662,13 @@ export default function MembershipRecords() {
 
       await API.post('transfer-requests/', formData, {
         headers: { 'Content-Type': 'multipart/form-data' }
-      }).catch(() => {
-        const newReq = {
-          id: Date.now(),
-          acms_ref: transferRequestForm.acmsReferenceNo || `ACMS-2026-TR-${Math.floor(1000 + Math.random() * 9000)}`,
-          member_name: transferRequestForm.memberName,
-          phone_number: transferRequestForm.phone,
-          email: transferRequestForm.email,
-          request_type: transferRequestForm.requestType,
-          other_church: transferRequestForm.otherChurchName,
-          conference: transferRequestForm.conferenceName,
-          status: 'Pending',
-          current_stage: 'Submitted to Clerk Desk',
-          cbm_minute: transferRequestForm.cbmMinuteNo || '—',
-          board_minute: transferRequestForm.boardMinuteNo || '—',
-          request_date: transferRequestForm.requestDate,
-          reason: transferRequestForm.reasonForTransfer
-        };
-        setTransferRequests(prev => [newReq, ...prev]);
-        setTotalCount(prev => prev + 1);
       });
 
       setIsNewTransferRequestModalOpen(false);
-      setTransferRequestForm({
-        memberName: '',
-        phone: '',
-        email: '',
-        requestType: 'Incoming',
-        otherChurchName: '',
-        conferenceName: 'Central Kenya Conference (CKC)',
-        unionName: 'East-Central Africa Division (ECD)',
-        reasonForTransfer: '',
-        acmsReferenceNo: '',
-        boardMinuteNo: '',
-        cbmMinuteNo: '',
-        requestDate: new Date().toISOString().split('T')[0],
-        supportingDocument: null
-      });
       fetchMembers();
     } catch (err) {
       console.error('Error submitting transfer request:', err);
-      alert(`Failed to log transfer request: ${err.message}`);
+      alert(`Failed to log transfer request: ${err.response?.data?.detail || err.message}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -654,33 +735,39 @@ export default function MembershipRecords() {
 
   const totalPages = Math.ceil(totalCount / itemsPerPage) || 1;
 
+  const getVisiblePages = () => {
+    if (totalPages <= 7) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set([1, 2, currentPage - 1, currentPage, currentPage + 1, totalPages - 1, totalPages]);
+    return Array.from(pages).filter(p => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+  };
+
   return (
     <div className="font-sans space-y-6 text-slate-800 text-sm leading-relaxed">
       {/* HEADER SECTION */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <span className="p-2.5 bg-emerald-50 text-emerald-700 rounded-xl">
+            <span className="p-2.5 bg-emerald-50 text-emerald-700 rounded-xl shrink-0">
               <Users size={24} />
             </span>
             <div>
-              <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Membership Records & Registers</h1>
+              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Membership Records & Registers</h1>
               <p className="text-xs text-slate-500 font-medium">ACMS Integrated Church Clerk Desk Membership Portal</p>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 flex-wrap">
+        <div className="flex items-center gap-3 flex-wrap w-full md:w-auto">
           <button
             onClick={() => setIsUploadArchiveModalOpen(true)}
-            className="flex items-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm px-4 py-2.5 rounded-xl border border-slate-300/70 transition cursor-pointer"
+            className="flex-1 md:flex-initial flex items-center justify-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-sm px-4 py-2.5 rounded-xl border border-slate-300/80 transition cursor-pointer"
           >
-            <UploadCloud size={18} className="text-slate-500" /> Upload Past Registers
+            <FileSpreadsheet size={18} className="text-emerald-700" /> Import ACMS Excel
           </button>
 
           <button
             onClick={() => setIsAddModalOpen(true)}
-            className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm px-4 py-2.5 rounded-xl shadow-xs transition cursor-pointer"
+            className="flex-1 md:flex-initial flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm px-4 py-2.5 rounded-xl shadow-xs transition cursor-pointer"
           >
             <UserPlus size={18} /> Add New Member
           </button>
@@ -763,29 +850,55 @@ export default function MembershipRecords() {
               </div>
             </>
           ) : (
-            <div className="flex items-center gap-2 bg-white border border-slate-200/80 px-3.5 py-2 rounded-xl text-sm font-medium text-slate-700">
-              <Calendar size={17} className="text-slate-400" />
-              <span className="text-slate-500">Year:</span>
-              <select
-                value={selectedYear}
-                onChange={(e) => { setSelectedYear(e.target.value); setCurrentPage(1); }}
-                className="bg-transparent focus:outline-none font-semibold text-slate-800 cursor-pointer text-sm"
-              >
-                <option value="All">All Years</option>
-                <option value="2026">2026</option>
-                <option value="2025">2025</option>
-                <option value="2024">2024</option>
-                <option value="2023">2023</option>
-                <option value="2022">2022</option>
-              </select>
-            </div>
+            <>
+              <div className="flex items-center gap-2 bg-white border border-slate-200/80 px-3.5 py-2 rounded-xl text-sm font-medium text-slate-700">
+                <Calendar size={17} className="text-slate-400" />
+                <span className="text-slate-500">Year:</span>
+                <select
+                  value={selectedYear}
+                  onChange={(e) => { setSelectedYear(e.target.value); setCurrentPage(1); }}
+                  className="bg-transparent focus:outline-none font-semibold text-slate-800 cursor-pointer text-sm"
+                >
+                  <option value="All">All Years</option>
+                  <option value="2026">2026</option>
+                  <option value="2025">2025</option>
+                  <option value="2024">2024</option>
+                  <option value="2023">2023</option>
+                  <option value="2022">2022</option>
+                  <option value="2021">2021</option>
+                </select>
+              </div>
+
+              <div className="flex items-center gap-2 bg-white border border-slate-200/80 px-3.5 py-2 rounded-xl text-sm font-medium text-slate-700">
+                <span className="text-slate-500">Gender:</span>
+                <select
+                  value={selectedGender}
+                  onChange={(e) => { setSelectedGender(e.target.value); setCurrentPage(1); }}
+                  className="bg-transparent focus:outline-none font-semibold text-slate-800 cursor-pointer text-sm"
+                >
+                  <option value="All">All</option>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                </select>
+              </div>
+
+              <div className="relative min-w-[180px]">
+                <input
+                  type="text"
+                  placeholder="Baptised by..."
+                  value={baptisedByFilter}
+                  onChange={(e) => { setBaptisedByFilter(e.target.value); setCurrentPage(1); }}
+                  className="w-full px-3.5 py-2 bg-white border border-slate-200/80 rounded-xl text-sm font-medium focus:outline-none focus:border-emerald-600"
+                />
+              </div>
+            </>
           )}
 
-          <div className="relative min-w-[240px]">
+          <div className="relative min-w-[240px] flex-1 sm:flex-initial">
             <Search className="absolute left-3.5 top-3 text-slate-400" size={17} />
             <input
               type="text"
-              placeholder={activeSubTab === 'transfers' && transferDirection === 'transfer-requests' ? "Search ACMS Ref or member..." : "Search member name or phone..."}
+              placeholder={activeSubTab === 'transfers' && transferDirection === 'transfer-requests' ? "Search ACMS Ref or member..." : "Search member name, no. or phone..."}
               value={searchTerm}
               onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
               className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200/80 rounded-xl text-sm font-medium focus:outline-none focus:border-emerald-600"
@@ -801,9 +914,9 @@ export default function MembershipRecords() {
       )}
 
       {/* MAIN DATA TABLES AREA */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden p-6 space-y-6 min-h-[400px]">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden p-4 sm:p-6 space-y-6 min-h-[400px]">
         
-        {/* TRANSFERS TOGGLE BAR: INCOMING, OUTGOING, AND TRANSFER REQUESTS SIDE-BY-SIDE */}
+        {/* TRANSFERS TOGGLE BAR */}
         {activeSubTab === 'transfers' && (
           <div className="flex items-center justify-between bg-slate-50 p-2 rounded-xl border border-slate-200/80 flex-wrap gap-2">
             <div className="flex items-center gap-2 flex-wrap">
@@ -829,7 +942,6 @@ export default function MembershipRecords() {
                 <ArrowUpRight size={16} /> Outgoing Members (Transfer Out)
               </button>
 
-              {/* TRANSFER REQUESTS SUB-TAB WITH BADGE */}
               <button
                 onClick={() => { setTransferDirection('transfer-requests'); setCurrentPage(1); }}
                 className={`flex items-center gap-2 text-xs font-bold px-4 py-2 rounded-lg transition cursor-pointer relative ${
@@ -872,29 +984,38 @@ export default function MembershipRecords() {
             {/* TAB 1: ALL MEMBERS DIRECTORY */}
             {activeSubTab === 'all' && (
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse border border-slate-300">
+                <table className="w-full min-w-[1250px] text-left border-collapse border border-slate-300 text-xs sm:text-sm">
                   <thead>
-                    <tr className="bg-slate-100 text-sm font-bold uppercase text-slate-800">
-                      <th className="border border-slate-300 py-3.5 px-4 text-center">S/No.</th>
-                      <th className="border border-slate-300 py-3.5 px-4">Member Name</th>
-                      <th className="border border-slate-300 py-3.5 px-4">Gender</th>
-                      <th className="border border-slate-300 py-3.5 px-4">Phone Number</th>
-                      <th className="border border-slate-300 py-3.5 px-4">Method of Entry</th>
-                      <th className="border border-slate-300 py-3.5 px-4">Home Church</th>
-                      <th className="border border-slate-300 py-3.5 px-4 text-center">Year</th>
-                      <th className="border border-slate-300 py-3.5 px-4 text-center">Status</th>
+                    <tr className="bg-slate-100 text-xs font-bold uppercase text-slate-800">
+                      <th className="border border-slate-300 py-3.5 px-3 text-center">S/No.</th>
+                      <th className="border border-slate-300 py-3.5 px-3">Member No.</th>
+                      <th className="border border-slate-300 py-3.5 px-4">Full Name</th>
+                      <th className="border border-slate-300 py-3.5 px-3">Gender</th>
+                      <th className="border border-slate-300 py-3.5 px-3">Birthdate</th>
+                      <th className="border border-slate-300 py-3.5 px-3">Phone</th>
+                      <th className="border border-slate-300 py-3.5 px-3">Method of Entry</th>
+                      <th className="border border-slate-300 py-3.5 px-3">Baptism Date</th>
+                      <th className="border border-slate-300 py-3.5 px-3">Baptism Place</th>
+                      <th className="border border-slate-300 py-3.5 px-3">Baptised By</th>
+                      <th className="border border-slate-300 py-3.5 px-3">Last Move Date</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 text-sm font-normal text-slate-800">
+                  <tbody className="divide-y divide-slate-200 text-slate-800">
                     {members.length > 0 ? (
                       members.map((m, idx) => (
                         <tr key={m.id} className="hover:bg-slate-50 transition">
-                          <td className="border border-slate-300 py-3 px-4 text-center font-medium text-slate-600">{(currentPage - 1) * itemsPerPage + idx + 1}</td>
+                          <td className="border border-slate-300 py-3 px-3 text-center font-medium text-slate-600">
+                            {(currentPage - 1) * itemsPerPage + idx + 1}
+                          </td>
+                          <td className="border border-slate-300 py-3 px-3 font-mono text-xs font-bold text-slate-700">
+                            {m.member_number || '—'}
+                          </td>
                           <td className="border border-slate-300 py-3 px-4 font-semibold text-slate-900">{m.full_name}</td>
-                          <td className="border border-slate-300 py-3 px-4 text-slate-700">{m.gender}</td>
-                          <td className="border border-slate-300 py-3 px-4 text-slate-700">{m.phone_number || 'N/A'}</td>
-                          <td className="border border-slate-300 py-3 px-4">
-                            <span className={`px-3 py-1 rounded-md text-xs font-semibold ${
+                          <td className="border border-slate-300 py-3 px-3">{m.gender}</td>
+                          <td className="border border-slate-300 py-3 px-3 whitespace-nowrap">{m.date_of_birth || '—'}</td>
+                          <td className="border border-slate-300 py-3 px-3 whitespace-nowrap">{m.phone_number || '—'}</td>
+                          <td className="border border-slate-300 py-3 px-3">
+                            <span className={`px-2.5 py-1 rounded-md text-xs font-semibold ${
                               m.joining_method === 'Baptism' ? 'bg-blue-100 text-blue-800' :
                               m.joining_method === 'Transfer' ? 'bg-amber-100 text-amber-800' :
                               'bg-purple-100 text-purple-800'
@@ -902,18 +1023,21 @@ export default function MembershipRecords() {
                               {m.joining_method}
                             </span>
                           </td>
-                          <td className="border border-slate-300 py-3 px-4 text-slate-700">{m.home_church}</td>
-                          <td className="border border-slate-300 py-3 px-4 text-center font-medium text-slate-600">{m.year_joined}</td>
-                          <td className="border border-slate-300 py-3 px-4 text-center">
-                            <span className={`px-2.5 py-1 rounded-full text-xs font-bold uppercase ${m.is_active ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`}>
-                              {m.is_active ? 'Active' : 'Inactive'}
-                            </span>
+                          <td className="border border-slate-300 py-3 px-3 whitespace-nowrap">{m.baptism_date || '—'}</td>
+                          <td className="border border-slate-300 py-3 px-3">{m.baptism_location || '—'}</td>
+                          <td className="border border-slate-300 py-3 px-3">{m.officiating_pastor || '—'}</td>
+                          <td className="border border-slate-300 py-3 px-3 whitespace-nowrap">
+                            {m.joining_method === 'Transfer'
+                              ? (m.second_reading_date || m.date_joined || '—')
+                              : '—'}
                           </td>
                         </tr>
                       ))
                     ) : (
                       <tr>
-                        <td colSpan="8" className="text-center py-10 text-slate-400 font-medium text-sm">No member records found matching your query.</td>
+                        <td colSpan="11" className="text-center py-10 text-slate-400 font-medium text-sm">
+                          No member records found matching your query.
+                        </td>
                       </tr>
                     )}
                   </tbody>
@@ -924,7 +1048,7 @@ export default function MembershipRecords() {
             {/* TAB 2: TRANSFERS REGISTER (INCOMING / OUTGOING) */}
             {activeSubTab === 'transfers' && transferDirection !== 'transfer-requests' && (
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse border border-slate-300 text-sm">
+                <table className="w-full min-w-[780px] text-left border-collapse border border-slate-300 text-sm">
                   <thead>
                     <tr className="bg-slate-100 font-bold uppercase text-slate-800">
                       <th className="border border-slate-300 py-3.5 px-4">Member Name</th>
@@ -992,10 +1116,10 @@ export default function MembershipRecords() {
               </div>
             )}
 
-            {/* TAB 3: TRANSFER REQUESTS (SUB-TOGGLE INSIDE TRANSFERS TAB) */}
+            {/* TAB 3: TRANSFER REQUESTS */}
             {activeSubTab === 'transfers' && transferDirection === 'transfer-requests' && (
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse border border-slate-300 text-sm">
+                <table className="w-full min-w-[780px] text-left border-collapse border border-slate-300 text-sm">
                   <thead>
                     <tr className="bg-slate-100 font-bold uppercase text-slate-800">
                       <th className="border border-slate-300 py-3.5 px-4">ACMS Ref No.</th>
@@ -1061,7 +1185,7 @@ export default function MembershipRecords() {
             {/* TAB 4: BAPTISMS TAB */}
             {activeSubTab === 'baptisms' && (
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse border border-slate-300 text-sm">
+                <table className="w-full min-w-[760px] text-left border-collapse border border-slate-300 text-sm">
                   <thead>
                     <tr className="bg-slate-100 font-bold uppercase text-slate-800">
                       <th className="border border-slate-300 py-3.5 px-4">Member Name</th>
@@ -1104,14 +1228,14 @@ export default function MembershipRecords() {
             {/* TAB 5: PROFESSION OF FAITH TAB */}
             {activeSubTab === 'pof' && (
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse border border-slate-300 text-sm">
+                <table className="w-full min-w-[740px] text-left border-collapse border border-slate-300 text-sm">
                   <thead>
                     <tr className="bg-slate-100 font-bold uppercase text-slate-800">
                       <th className="border border-slate-300 py-3.5 px-4">Member Name</th>
                       <th className="border border-slate-300 py-3.5 px-4">Former Church / Faith</th>
                       <th className="border border-slate-300 py-3.5 px-4">Phone</th>
                       <th className="border border-slate-300 py-3.5 px-4">Citizenship</th>
-                      <th className="border border-slate-300 py-3.5 px-4">Date Received</th>
+                      <th className="border border-slate-300 py-3.5 px-4">Year Joined</th>
                       <th className="border border-slate-300 py-3.5 px-4 text-center">Supporting Documents</th>
                     </tr>
                   </thead>
@@ -1119,10 +1243,10 @@ export default function MembershipRecords() {
                     {members.map((m) => (
                       <tr key={m.id} className="hover:bg-slate-50 transition">
                         <td className="border border-slate-300 py-3 px-4 font-semibold text-slate-900">{m.full_name}</td>
-                        <td className="border border-slate-300 py-3 px-4 text-purple-900 font-medium">{m.former_faith || 'N/A'}</td>
-                        <td className="border border-slate-300 py-3 px-4">{m.phone_number}</td>
+                        <td className="border border-slate-300 py-3 px-4 text-purple-900 font-medium">{m.former_faith || 'ACMS Adjustment'}</td>
+                        <td className="border border-slate-300 py-3 px-4">{m.phone_number || 'N/A'}</td>
                         <td className="border border-slate-300 py-3 px-4">{m.citizenship || 'Kenyan'}</td>
-                        <td className="border border-slate-300 py-3 px-4">{m.date_joined}</td>
+                        <td className="border border-slate-300 py-3 px-4">{m.year_joined || m.date_joined}</td>
                         <td className="border border-slate-300 py-3 px-4 text-center">
                           <div className="flex items-center justify-center gap-2">
                             {m.previous_church_letter && (
@@ -1134,6 +1258,9 @@ export default function MembershipRecords() {
                               <a href={m.parents_consent_letter} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs text-slate-700 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200 font-semibold hover:bg-slate-100">
                                 <Paperclip size={13} /> Parents Letter
                               </a>
+                            )}
+                            {!m.previous_church_letter && !m.parents_consent_letter && (
+                              <span className="text-slate-400 text-xs italic">None</span>
                             )}
                           </div>
                         </td>
@@ -1148,7 +1275,7 @@ export default function MembershipRecords() {
 
         {/* PAGINATION FOOTER */}
         <div className="mt-4 pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-4 text-sm font-normal text-slate-600">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
             <span>Show</span>
             <select
               value={itemsPerPage}
@@ -1158,14 +1285,15 @@ export default function MembershipRecords() {
               <option value={10}>10</option>
               <option value={25}>25</option>
               <option value={50}>50</option>
+              <option value={100}>100</option>
             </select>
-            <span>entries per page</span>
-            <span className="text-slate-400 border-l pl-3 ml-1">
-              Showing {totalCount > 0 ? (currentPage - 1) * itemsPerPage + 1 : 0} to {Math.min(currentPage * itemsPerPage, totalCount)} of {totalCount} records
+            <span>entries</span>
+            <span className="text-slate-400 sm:border-l sm:pl-3 sm:ml-1">
+              Showing {totalCount > 0 ? (currentPage - 1) * itemsPerPage + 1 : 0} to {Math.min(currentPage * itemsPerPage, totalCount)} of {totalCount.toLocaleString()} records
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
             <button
               onClick={() => setCurrentPage(p => Math.max(p - 1, 1))}
               disabled={currentPage === 1}
@@ -1174,18 +1302,22 @@ export default function MembershipRecords() {
               <ChevronLeft size={18} />
             </button>
 
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
-              <button
-                key={page}
-                onClick={() => setCurrentPage(page)}
-                className={`px-3.5 py-1.5 rounded-xl font-semibold transition cursor-pointer text-sm ${
-                  currentPage === page 
-                    ? 'bg-slate-900 text-white shadow-xs' 
-                    : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
-                }`}
-              >
-                {page}
-              </button>
+            {getVisiblePages().map((page, index, array) => (
+              <React.Fragment key={page}>
+                {index > 0 && page - array[index - 1] > 1 && (
+                  <span className="px-1.5 text-slate-400">...</span>
+                )}
+                <button
+                  onClick={() => setCurrentPage(page)}
+                  className={`px-3 py-1.5 rounded-xl font-semibold transition cursor-pointer text-sm ${
+                    currentPage === page 
+                      ? 'bg-slate-900 text-white shadow-xs' 
+                      : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+                  }`}
+                >
+                  {page}
+                </button>
+              </React.Fragment>
             ))}
 
             <button
@@ -1220,8 +1352,269 @@ export default function MembershipRecords() {
             </button>
           </div>
         </div>
-
       </div>
+
+      {/* MODAL: IMPORT ACMS EXCEL & FILTER */}
+      {isUploadArchiveModalOpen && (
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 font-sans">
+          <div className="bg-white rounded-2xl max-w-3xl w-full border border-slate-200 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="bg-slate-900 p-5 flex items-center justify-between text-white shrink-0">
+              <div className="flex items-center gap-2.5">
+                <FileSpreadsheet className="text-emerald-400" size={22} />
+                <div>
+                  <h3 className="font-bold text-base">Import ACMS Excel Member Register</h3>
+                  <p className="text-xs text-slate-400">Automatically filters Member No., Name, Gender, Phone, Mode of Entry & Dates</p>
+                </div>
+              </div>
+              <button
+                onClick={() => !isSubmitting && setIsUploadArchiveModalOpen(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5 overflow-y-auto flex-1">
+              <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 hover:border-emerald-500 bg-slate-50 hover:bg-emerald-50/30 rounded-2xl p-6 cursor-pointer transition text-center">
+                <UploadCloud size={32} className="text-emerald-600 mb-2" />
+                <span className="font-bold text-slate-900 text-sm">
+                  {acmsFile ? acmsFile.name : 'Click to select ACMS Excel file (report.xlsx)'}
+                </span>
+                <span className="text-xs text-slate-500 mt-1">
+                  Supports .xlsx, .xls, and .csv exports from ACMS
+                </span>
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  onChange={handleAcmsExcelSelect}
+                  disabled={isSubmitting}
+                  className="hidden"
+                />
+              </label>
+
+              {isParsingExcel && (
+                <div className="flex items-center justify-center gap-2 py-6 text-emerald-700 font-semibold">
+                  <Loader2 className="animate-spin" size={20} /> Filtering ACMS columns and cleaning records...
+                </div>
+              )}
+
+              {!isParsingExcel && parsedAcmsRecords.length > 0 && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
+                      <p className="text-[11px] font-bold text-slate-500 uppercase">Total Filtered</p>
+                      <p className="text-xl font-black text-slate-900 mt-0.5">{parsedAcmsRecords.length.toLocaleString()}</p>
+                    </div>
+                    <div className="bg-amber-50 p-3 rounded-xl border border-amber-200">
+                      <p className="text-[11px] font-bold text-amber-700 uppercase">Transfers</p>
+                      <p className="text-xl font-black text-amber-900 mt-0.5">
+                        {parsedAcmsRecords.filter(r => r.joining_method === 'Transfer').length.toLocaleString()}
+                      </p>
+                    </div>
+                    <div className="bg-blue-50 p-3 rounded-xl border border-blue-200">
+                      <p className="text-[11px] font-bold text-blue-700 uppercase">Baptisms</p>
+                      <p className="text-xl font-black text-blue-900 mt-0.5">
+                        {parsedAcmsRecords.filter(r => r.joining_method === 'Baptism').length.toLocaleString()}
+                      </p>
+                    </div>
+                    <div className="bg-purple-50 p-3 rounded-xl border border-purple-200">
+                      <p className="text-[11px] font-bold text-purple-700 uppercase">Prof. of Faith</p>
+                      <p className="text-xl font-black text-purple-900 mt-0.5">
+                        {parsedAcmsRecords.filter(r => r.joining_method === 'Profession of Faith').length.toLocaleString()}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div>
+                    <h4 className="text-xs font-bold uppercase text-slate-500 mb-2">
+                      Filtered Data Preview (First 5 of {parsedAcmsRecords.length.toLocaleString()} records)
+                    </h4>
+                    <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-100 text-slate-700 font-bold">
+                          <tr>
+                            <th className="p-2.5">Member No.</th>
+                            <th className="p-2.5">Full Name</th>
+                            <th className="p-2.5">Gender</th>
+                            <th className="p-2.5">Phone</th>
+                            <th className="p-2.5">Entry Mode</th>
+                            <th className="p-2.5">Year</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {parsedAcmsRecords.slice(0, 5).map((rec, idx) => (
+                            <tr key={idx}>
+                              <td className="p-2.5 font-mono font-bold text-slate-700">{rec.member_number}</td>
+                              <td className="p-2.5 font-semibold text-slate-900">{rec.full_name}</td>
+                              <td className="p-2.5">{rec.gender}</td>
+                              <td className="p-2.5">{rec.phone_number || '—'}</td>
+                              <td className="p-2.5 font-semibold text-emerald-800">{rec.joining_method}</td>
+                              <td className="p-2.5">{rec.year_joined}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {importProgress.total > 0 && (
+                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-bold text-emerald-900">
+                    <span className="flex items-center gap-1.5">
+                      {importProgress.current === importProgress.total
+                        ? <CheckCircle2 size={16} className="text-emerald-600" />
+                        : <Loader2 size={16} className="animate-spin text-emerald-600" />}
+                      {importProgress.status}
+                    </span>
+                    <span>{Math.round((importProgress.current / importProgress.total) * 100)}%</span>
+                  </div>
+                  <div className="w-full h-2 bg-emerald-200 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-600 transition-all duration-300"
+                      style={{ width: `${(importProgress.current / importProgress.total) * 100}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-3 shrink-0">
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => setIsUploadArchiveModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-100 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSubmitting || parsedAcmsRecords.length === 0}
+                onClick={handleConfirmAcmsImport}
+                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold text-sm rounded-xl shadow-xs flex items-center gap-2 cursor-pointer"
+              >
+                {isSubmitting && <Loader2 className="animate-spin" size={16} />}
+                Import {parsedAcmsRecords.length > 0 ? `${parsedAcmsRecords.length.toLocaleString()} Members` : 'Records'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ADD NEW MEMBER */}
+      {isAddModalOpen && (
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 font-sans">
+          <div className="bg-white rounded-2xl max-w-2xl w-full border border-slate-200 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="bg-slate-900 p-5 flex items-center justify-between text-white shrink-0">
+              <h3 className="font-semibold text-base flex items-center gap-2">
+                <UserPlus className="text-emerald-400" size={20} /> Register New Church Member
+              </h3>
+              <button onClick={() => setIsAddModalOpen(false)} className="text-slate-400 hover:text-white cursor-pointer"><X size={20} /></button>
+            </div>
+
+            <form onSubmit={handleFormSubmit} className="p-6 space-y-4 text-sm overflow-y-auto flex-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">ACMS Member Number</label>
+                  <input
+                    type="text"
+                    name="memberNumber"
+                    placeholder="e.g. 25437824"
+                    value={memberForm.memberNumber}
+                    onChange={handleInputChange}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Method of Entry *</label>
+                  <select
+                    name="joiningMethod"
+                    value={memberForm.joiningMethod}
+                    onChange={handleInputChange}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                  >
+                    <option value="Baptism">Baptism</option>
+                    <option value="Transfer">Transfer</option>
+                    <option value="Profession of Faith">Profession of Faith</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Full Name *</label>
+                  <input
+                    type="text"
+                    name="fullName"
+                    required
+                    value={memberForm.fullName}
+                    onChange={handleInputChange}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Gender *</label>
+                  <select
+                    name="gender"
+                    value={memberForm.gender}
+                    onChange={handleInputChange}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                  >
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-medium mb-1">Phone Number</label>
+                  <input
+                    type="text"
+                    name="phone"
+                    placeholder="+254 7..."
+                    value={memberForm.phone}
+                    onChange={handleInputChange}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-medium mb-1">Email</label>
+                  <input
+                    type="email"
+                    name="email"
+                    value={memberForm.email}
+                    onChange={handleInputChange}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                </div>
+              </div>
+
+              {memberForm.joiningMethod === 'Baptism' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-blue-50/50 p-4 rounded-xl border border-blue-100">
+                  <div>
+                    <label className="block text-slate-700 font-medium mb-1">Baptism Date</label>
+                    <input type="date" name="baptismDate" value={memberForm.baptismDate} onChange={handleInputChange} className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl" />
+                  </div>
+                  <div>
+                    <label className="block text-slate-700 font-medium mb-1">Officiating Pastor</label>
+                    <input type="text" name="officiatingPastor" value={memberForm.officiatingPastor} onChange={handleInputChange} className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl" />
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-200">
+                <button type="button" onClick={() => setIsAddModalOpen(false)} className="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-medium cursor-pointer">Cancel</button>
+                <button type="submit" disabled={isSubmitting} className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl shadow-xs cursor-pointer flex items-center gap-2">
+                  {isSubmitting && <Loader2 className="animate-spin" size={16} />} Save Member
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* MODAL: NEW TRANSFER REQUEST */}
       {isNewTransferRequestModalOpen && (

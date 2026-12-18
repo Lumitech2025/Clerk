@@ -4,6 +4,11 @@ from django.utils import timezone
 from django.db.models import Count, Q
 from django.db.models.functions import TruncMonth
 
+from django.db.models.functions import TruncMonth, Coalesce 
+from .models import MemberRecord, MethodOfEntry
+
+from django.db import transaction
+
 from rest_framework import viewsets, status, permissions, filters, generics
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -72,43 +77,99 @@ class StandardResultsSetPagination(PageNumberPagination):
 # --- VIEWSETS ---
 
 class MemberRecordViewSet(viewsets.ModelViewSet):
-    """Central Membership Roll with Google Sheets backup hook."""
-    queryset = MemberRecord.objects.all()
+    """Central Membership Roll with ACMS auto-replace import."""
+    queryset = MemberRecord.objects.all().order_by('full_name')
     serializer_class = MemberRecordSerializer
     permission_classes = [IsLeadershipReadOnlyOrClerkWrite]
     pagination_class = StandardResultsSetPagination
     
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
-    filterset_fields = ['year_joined', 'joining_method', 'gender', 'transfer_status', 'is_active']
-    search_fields = ['full_name', 'phone_number', 'email', 'origin_church']
-    ordering_fields = ['full_name', 'year_joined', 'created_at']
+    filterset_fields = ['year_joined', 'joining_method', 'gender', 'transfer_status', 'is_active', 'officiating_pastor']
+    search_fields = ['full_name', 'member_number', 'phone_number', 'email', 'origin_church', 'officiating_pastor']
+    ordering_fields = ['full_name', 'year_joined', 'created_at', 'baptism_date']
+    ordering = ['full_name']  # Default A to Z
 
-    def perform_create(self, serializer):
-        instance = serializer.save()
-        self._trigger_google_sheets_sync("Membership Roll")
+    def get_queryset(self):
+        qs = super().get_queryset()
+        baptised_by = self.request.query_params.get('baptised_by')
+        if baptised_by:
+            qs = qs.filter(officiating_pastor__icontains=baptised_by.strip())
+        return qs
 
-    def perform_update(self, serializer):
-        instance = serializer.save()
-        self._trigger_google_sheets_sync("Membership Roll")
+    @action(detail=False, methods=['delete'], url_path='clear-all')
+    def clear_all(self, request):
+        with transaction.atomic():
+            deleted_count, _ = MemberRecord.objects.all().delete()
+        return Response({'deleted': deleted_count}, status=status.HTTP_200_OK)
 
-    @action(detail=False, methods=['post'], url_path='sync-google-sheets', permission_classes=[IsChurchClerk])
-    def sync_google_sheets(self, request):
-        """Manual trigger to push member records to Google Sheets."""
+    @action(detail=False, methods=['post'], url_path='bulk-import')
+    def bulk_import(self, request):
+        records = request.data.get('records', [])
+        raw_replace = request.data.get('replace_all', False)
+        replace_all = raw_replace is True or str(raw_replace).strip().lower() == 'true'
+
+        if not isinstance(records, list) or not records:
+            return Response({'detail': 'No valid records provided.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        model_fields = {f.name for f in MemberRecord._meta.get_fields()}
+        to_create = []
+
+        char_limits = {
+            f.name: f.max_length
+            for f in MemberRecord._meta.get_fields()
+            if getattr(f, 'max_length', None)
+        }
+
+        for item in records:
+            raw_data = {
+                'member_number': str(item.get('member_number') or '').strip(),
+                'full_name': str(item.get('full_name') or '').strip(),
+                'gender': str(item.get('gender') or 'Male').strip(),
+                'date_of_birth': item.get('date_of_birth') or None,
+                'citizenship': str(item.get('citizenship') or 'Kenyan').strip(),
+                'phone_number': str(item.get('phone_number') or '').strip(),
+                'email': str(item.get('email') or '').strip(),
+                'father_name': str(item.get('father_name') or '').strip(),
+                'mother_name': str(item.get('mother_name') or '').strip(),
+                'joining_method': item.get('joining_method', 'Transfer'),
+                'home_church': item.get('home_church', 'Newlife SDA Church'),
+                'year_joined': str(item.get('year_joined') or '2026'),
+                'baptism_date': item.get('baptism_date') or None,
+                'officiating_pastor': str(item.get('officiating_pastor') or '').strip(),
+                'baptism_location': str(item.get('baptism_location') or '').strip(),
+                'last_move_date': item.get('last_move_date') or None,
+                'date_joined': item.get('last_move_date') or None,
+                'second_reading_date': item.get('last_move_date') or None,
+                'transfer_type': item.get('transfer_type', 'Transfer In'),
+                'transfer_status': item.get('transfer_status', '2nd Reading / Transfer Granted'),
+                'is_active': item.get('is_active', True),
+            }
+            filtered = {}
+            for k, v in raw_data.items():
+                if k not in model_fields:
+                    continue
+                if isinstance(v, str) and k in char_limits and len(v) > char_limits[k]:
+                    logger.warning(f"Truncating {k} (len {len(v)} > {char_limits[k]}) for {raw_data.get('full_name')}")
+                    v = v[:char_limits[k]]
+                filtered[k] = v
+            to_create.append(MemberRecord(**filtered))
         try:
-            sheets_service = GoogleSheetsSyncService()
-            result = sheets_service.export_members_to_sheet()
-            return Response({'status': 'success', 'details': result}, status=status.HTTP_200_OK)
-        except Exception as e:
-            logger.error(f"Google Sheets sync failed: {str(e)}")
-            return Response({'status': 'error', 'message': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            with transaction.atomic():
+                if replace_all:
+                    MemberRecord.objects.all().delete()
+                MemberRecord.objects.bulk_create(to_create, batch_size=500)
+        except Exception as exc:
+            logger.exception("ACMS bulk_import failed")
+            return Response(
+                {'detail': f'Bulk import failed: {str(exc)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
-    def _trigger_google_sheets_sync(self, sheet_name):
-        try:
-            sheets_service = GoogleSheetsSyncService()
-            sheets_service.sync_members_async()
-        except Exception as e:
-            logger.warning(f"Background Google Sheets sync failed: {str(e)}")
-
+        return Response({
+            'created': len(to_create),
+            'replaced': replace_all,
+            'total_processed': len(records)
+        }, status=status.HTTP_201_CREATED)
 
 class BaptismViewSet(viewsets.ModelViewSet):
     """
@@ -490,102 +551,141 @@ class AbsenceApologyViewSet(viewsets.ModelViewSet):
             }
         )
 
-
 class DashboardAnalyticsViewSet(viewsets.ViewSet):
-    """Deliver core dashboard summary metrics & trend analytics for Church Leadership."""
+    """Deliver core dashboard summary metrics & trend analytics derived from MemberRecord."""
     permission_classes = [IsClerkOrPastorOrElder]
 
     def list(self, request):
         current_year = timezone.now().year
         today = timezone.localtime(timezone.now()).date()
 
+        try:
+            selected_year = int(request.query_params.get('year', current_year))
+        except (TypeError, ValueError):
+            selected_year = current_year
+
         event_viewset = EventViewSet()
         event_viewset.request = request
         visible_events = event_viewset.get_queryset()
-
         upcoming_events_count = visible_events.filter(start_date__gte=today).count()
 
-        total_active_members = MemberRecord.objects.filter(is_active=True).count()
-        baptisms_ytd = BaptismRecord.objects.filter(baptism_date__year=current_year).count()
+        active_members_qs = MemberRecord.objects.filter(is_active=True)
+        total_active_members = active_members_qs.count()
+        total_departments = Department.objects.count()
+        total_church_workers = ChurchWorker.objects.filter(is_active=True).count()
+
+        # Use baptism_date (excluding 1800/1899/1900 sentinel dates) for monthly members added
+        baptism_dated_qs = active_members_qs.filter(
+            baptism_date__isnull=False,
+            baptism_date__year__gte=1901,
+            baptism_date__year__lte=current_year,
+        )
+
+        distinct_years = [
+            yr for yr in baptism_dated_qs.values_list('baptism_date__year', flat=True).distinct()
+            if yr is not None
+        ]
+        if distinct_years:
+            oldest_year = min(distinct_years)
+            available_years = list(range(current_year, oldest_year - 1, -1))
+        else:
+            available_years = list(range(current_year, 2021, -1))
+
+        members_added_by_month = [0] * 12
+        baptisms_by_month = [0] * 12
+        transfers_by_month = [0] * 12
+        adjustments_by_month = [0] * 12
+        transfers_in_counts = [0] * 12
+        transfers_out_counts = [0] * 12
+
+        year_added_qs = (
+            baptism_dated_qs
+            .filter(baptism_date__year=selected_year)
+            .annotate(month=TruncMonth('baptism_date'))
+            .values('month', 'joining_method', 'transfer_type')
+            .annotate(count=Count('id'))
+        )
+
+        for entry in year_added_qs:
+            if not entry['month']:
+                continue
+            m_idx = entry['month'].month - 1
+            cnt = entry['count'] or 0
+            method = entry['joining_method']
+            t_type = entry['transfer_type']
+
+            members_added_by_month[m_idx] += cnt
+            if method == MethodOfEntry.BAPTISM:
+                baptisms_by_month[m_idx] += cnt
+            elif method == MethodOfEntry.TRANSFER:
+                transfers_by_month[m_idx] += cnt
+                if t_type == 'Transfer Out':
+                    transfers_out_counts[m_idx] += cnt
+                else:
+                    transfers_in_counts[m_idx] += cnt
+            else:
+                # Profession of Faith / ACMS Adjustment
+                adjustments_by_month[m_idx] += cnt
+
+        members_added_series = [
+            {
+                'month': MONTH_NAMES[i],
+                'MembersAdded': members_added_by_month[i],
+                'Baptism': baptisms_by_month[i],
+                'Transfer': transfers_by_month[i],
+                'Adjustment': adjustments_by_month[i],
+            }
+            for i in range(12)
+        ]
+
+        baptisms_for_year = sum(baptisms_by_month)
         child_dedications_total = ChildDedication.objects.count()
-        
-        pending_transfers = MemberRecord.objects.filter(
+        pending_transfers = active_members_qs.filter(
             ~Q(transfer_status='2nd Reading / Transfer Granted'),
             transfer_status__isnull=False
         ).count()
 
-        baptism_counts = [0] * 12
-        transfers_in_counts = [0] * 12
-        transfers_out_counts = [0] * 12
-
-        baptisms_query = (
-            BaptismRecord.objects.filter(baptism_date__year=current_year)
-            .annotate(month=TruncMonth('baptism_date'))
-            .values('month')
-            .annotate(count=Count('id'))
-        )
-        for entry in baptisms_query:
-            if entry['month']:
-                idx = entry['month'].month - 1
-                baptism_counts[idx] = entry['count']
-
-        transfers_in_query = (
-            MemberRecord.objects.filter(
-                date_joined__year=current_year,
-                joining_method='Transfer',
-                transfer_type='Transfer In'
-            )
-            .annotate(month=TruncMonth('date_joined'))
-            .values('month')
-            .annotate(count=Count('id'))
-        )
-        for entry in transfers_in_query:
-            if entry['month']:
-                idx = entry['month'].month - 1
-                transfers_in_counts[idx] = entry['count']
-
-        transfers_out_query = (
-            MemberRecord.objects.filter(
-                updated_at__year=current_year,
-                transfer_type='Transfer Out'
-            )
-            .annotate(month=TruncMonth('updated_at'))
-            .values('month')
-            .annotate(count=Count('id'))
-        )
-        for entry in transfers_out_query:
-            if entry['month']:
-                idx = entry['month'].month - 1
-                transfers_out_counts[idx] = entry['count']
-
-        monthly_metrics = []
-        for i in range(12):
-            monthly_metrics.append({
+        monthly_metrics = [
+            {
                 'month': MONTH_NAMES[i],
-                'Baptisms': baptism_counts[i],
+                'MembersAdded': members_added_by_month[i],
+                'Baptisms': baptisms_by_month[i],
+                'Transfers': transfers_by_month[i],
+                'Adjustments': adjustments_by_month[i],
                 'TransfersIn': transfers_in_counts[i],
-                'TransfersOut': transfers_out_counts[i]
-            })
+                'TransfersOut': transfers_out_counts[i],
+            }
+            for i in range(12)
+        ]
 
-        analytics_data = {
+        return Response({
+            'year': selected_year,
+            'available_years': available_years,
             'total_active_members': total_active_members,
-            'baptisms_ytd': baptisms_ytd,
+            'baptisms_ytd': baptisms_for_year,
+            'baptisms_selected_year': baptisms_for_year,
+            'total_departments': total_departments,
+            'total_church_workers': total_church_workers,
             'child_dedications_total': child_dedications_total,
             'pending_transfers': pending_transfers,
             'upcoming_events_count': upcoming_events_count,
+            'members_added_series': members_added_series,
             'monthly_metrics': monthly_metrics,
             'membership_transfers': {
                 'incoming': sum(transfers_in_counts),
                 'outgoing': sum(transfers_out_counts),
+                'monthly_incoming': transfers_in_counts,
+                'monthly_outgoing': transfers_out_counts,
             },
             'baptism_trends': {
-                'year': current_year,
-                'monthly_counts': baptism_counts
+                'year': selected_year,
+                'monthly_counts': baptisms_by_month,
+            },
+            'transfer_trends': {
+                'year': selected_year,
+                'monthly_counts': transfers_by_month,
             }
-        }
-
-        serializer = DashboardAnalyticsSerializer(analytics_data)
-        return Response(serializer.data, status=status.HTTP_200_OK)
+        }, status=status.HTTP_200_OK)
 
 
 class HolyCommunionViewSet(viewsets.ModelViewSet):

@@ -27,16 +27,20 @@ import {
   UserPlus
 } from 'lucide-react';
 
-// Reusable KPI Stat Card
+// Reusable KPI Stat Card (2 columns on phone, spacious on larger screens)
 const KpiCard = ({ title, value, icon: Icon, valueColor, iconBg }) => {
   return (
-    <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-      <div>
-        <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">{title}</p>
-        <h3 className={`text-3xl font-extrabold ${valueColor} mt-2 tracking-tight`}>{value}</h3>
+    <div className="bg-white p-3.5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-2 min-w-0">
+      <div className="min-w-0">
+        <p className="text-[10px] sm:text-xs font-bold text-slate-500 uppercase tracking-wider leading-tight">
+          {title}
+        </p>
+        <h3 className={`text-xl sm:text-3xl font-extrabold ${valueColor} mt-1.5 sm:mt-2 tracking-tight truncate`}>
+          {value}
+        </h3>
       </div>
-      <div className={`p-4 rounded-xl ${iconBg}`}>
-        <Icon size={24} />
+      <div className={`p-2.5 sm:p-4 rounded-xl shrink-0 ${iconBg}`}>
+        <Icon className="w-4 h-4 sm:w-6 sm:h-6" />
       </div>
     </div>
   );
@@ -60,8 +64,8 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
   // Modals
   const [isRecordModalOpen, setIsRecordModalOpen] = useState(false);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
-  const [editingRecord, setEditingRecord] = useState(null); // Row editing state
-  const [editingSchedule, setEditingSchedule] = useState(null); // Schedule pastor/date modal state
+  const [editingRecord, setEditingRecord] = useState(null);
+  const [editingSchedule, setEditingSchedule] = useState(null);
   
   const [reminderMessage, setReminderMessage] = useState(null);
 
@@ -141,7 +145,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
     fetchAllData();
   }, []);
 
-  const canManageRecords = !currentUserRole || ['Church clerk', 'Pastor', 'Elder'].includes(currentUserRole);
+  const canManageRecords = !currentUserRole || ['Church clerk', 'Church Clerk', 'Pastor', 'Elder'].includes(currentUserRole);
 
   // Dynamic KPIs
   const totalDedications = dedications.length;
@@ -410,23 +414,23 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
   const currentRecords = filteredDedications.slice(startIndex, startIndex + itemsPerPage);
 
   return (
-    <div className="space-y-6 font-sans text-slate-800 antialiased">
+    <div className="space-y-4 sm:space-y-6 font-sans text-slate-800 antialiased min-w-0">
       
       {/* Notification Toast */}
       {reminderMessage && (
-        <div className="bg-emerald-600 text-white px-5 py-3.5 rounded-xl shadow-md flex items-center justify-between text-sm font-bold animate-in fade-in slide-in-from-top-2">
-          <div className="flex items-center gap-2">
-            <BellRing size={18} />
-            <span>{reminderMessage}</span>
+        <div className="bg-emerald-600 text-white px-4 sm:px-5 py-3.5 rounded-xl shadow-md flex items-center justify-between gap-3 text-xs sm:text-sm font-bold">
+          <div className="flex items-center gap-2 min-w-0">
+            <BellRing size={18} className="shrink-0" />
+            <span className="truncate">{reminderMessage}</span>
           </div>
-          <button onClick={() => setReminderMessage(null)} className="text-emerald-100 hover:text-white">
+          <button onClick={() => setReminderMessage(null)} className="text-emerald-100 hover:text-white shrink-0 cursor-pointer">
             <X size={18} />
           </button>
         </div>
       )}
 
-      {/* 1. STAT CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+      {/* 1. STAT CARDS (2 columns on phone, 4 columns on lg) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
         <KpiCard 
           title="Total Dedications" 
           value={totalDedications} 
@@ -458,27 +462,27 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
       </div>
 
       {/* TABS NAVIGATION */}
-      <div className="flex border-b border-slate-200">
+      <div className="flex flex-wrap border-b border-slate-200 gap-1">
         <button
           onClick={() => setActiveTab('register')}
-          className={`py-3 px-6 text-sm font-bold border-b-2 transition-colors cursor-pointer ${
+          className={`flex-1 sm:flex-initial py-2.5 sm:py-3 px-3.5 sm:px-6 text-xs sm:text-sm font-bold border-b-2 transition-colors cursor-pointer text-center ${
             activeTab === 'register'
               ? 'border-emerald-600 text-emerald-600'
               : 'border-transparent text-slate-500 hover:text-slate-700'
           }`}
         >
-          Child Dedication Register
+          Dedication Register
         </button>
         <button
           onClick={() => setActiveTab('schedule')}
-          className={`py-3 px-6 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
+          className={`flex-1 sm:flex-initial py-2.5 sm:py-3 px-3.5 sm:px-6 text-xs sm:text-sm font-bold border-b-2 transition-colors flex items-center justify-center gap-2 cursor-pointer ${
             activeTab === 'schedule'
               ? 'border-emerald-600 text-emerald-600'
               : 'border-transparent text-slate-500 hover:text-slate-700'
           }`}
         >
-          <CalendarCheck size={16} />
-          <span>Scheduled Dedication Dates</span>
+          <CalendarCheck size={16} className="shrink-0" />
+          <span>Scheduled Dates</span>
           {upcomingSchedules.length > 0 && (
             <span className="bg-emerald-100 text-emerald-800 text-xs px-2 py-0.5 rounded-full font-bold">
               {upcomingSchedules.length}
@@ -491,9 +495,9 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
       {activeTab === 'register' && (
         <>
           {/* SEARCH & FILTERS BAR */}
-          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="relative flex-1 max-w-md">
-              <Search size={20} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
+            <div className="relative flex-1 max-w-full md:max-w-md">
+              <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <input 
                 type="text"
                 placeholder="Search child, parents, pastor or phone..."
@@ -502,20 +506,20 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                   setSearchTerm(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-base font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-emerald-500 focus:bg-white transition"
+                className="w-full pl-10 pr-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-base font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-emerald-500 focus:bg-white transition"
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2 bg-slate-50 px-4 py-3 rounded-xl border border-slate-200">
-                <Filter size={18} className="text-slate-400" />
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full md:w-auto">
+              <div className="flex items-center gap-2 bg-slate-50 px-3.5 py-2.5 sm:py-3 rounded-xl border border-slate-200 w-full sm:w-auto">
+                <Filter size={18} className="text-slate-400 shrink-0" />
                 <select 
                   value={statusFilter} 
                   onChange={(e) => {
                     setStatusFilter(e.target.value);
                     setCurrentPage(1);
                   }}
-                  className="bg-transparent text-sm font-bold text-slate-700 focus:outline-none cursor-pointer"
+                  className="w-full bg-transparent text-xs sm:text-sm font-bold text-slate-700 focus:outline-none cursor-pointer"
                 >
                   <option value="All">All Statuses</option>
                   <option value="Processing">Processing</option>
@@ -530,17 +534,17 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                   <button 
                     onClick={handleBulkReminders}
                     title="Send certificate pickup reminders to parents"
-                    className="flex items-center gap-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 px-5 py-3 rounded-xl text-sm font-bold transition cursor-pointer"
+                    className="flex-1 sm:flex-initial flex items-center justify-center gap-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer"
                   >
                     <Send size={16} />
-                    <span>Send Cert Reminders</span>
+                    <span>Send Reminders</span>
                   </button>
 
                   <button 
                     onClick={handleOpenCreateRow}
-                    className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-3 rounded-xl text-base font-bold shadow-xs transition cursor-pointer"
+                    className="w-full sm:w-auto flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 sm:px-6 py-2.5 sm:py-3 rounded-xl text-xs sm:text-base font-bold shadow-xs transition cursor-pointer"
                   >
-                    <Plus size={20} />
+                    <Plus size={18} />
                     <span>Record Dedication</span>
                   </button>
                 </>
@@ -550,26 +554,26 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
 
           {/* DEDICATIONS DATA TABLE */}
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-            <div className="p-6 border-b border-slate-100 flex items-center justify-between">
+            <div className="p-4 sm:p-6 border-b border-slate-100 flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-lg font-bold text-slate-900">Child Dedication Register</h2>
+                <h2 className="text-base sm:text-lg font-bold text-slate-900">Child Dedication Register</h2>
                 <p className="text-xs text-slate-500 font-medium">Click any row or edit icon to edit record details.</p>
               </div>
-              <span className="text-xs font-bold bg-slate-100 text-slate-700 px-3.5 py-1.5 rounded-lg">
-                {filteredDedications.length} Total Records
+              <span className="text-xs font-bold bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg shrink-0">
+                {filteredDedications.length} Records
               </span>
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+              <table className="w-full min-w-[780px] text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-xs font-extrabold uppercase text-slate-600 tracking-wider">
-                    <th className="py-4 px-6">Child Info</th>
-                    <th className="py-4 px-6">Parents & Contact</th>
-                    <th className="py-4 px-6">Officiating Minister</th>
-                    <th className="py-4 px-6">Dedication Date</th>
-                    <th className="py-4 px-6">Status</th>
-                    {canManageRecords && <th className="py-4 px-6 text-right">Actions</th>}
+                    <th className="py-4 px-5">Child Info</th>
+                    <th className="py-4 px-5">Parents & Contact</th>
+                    <th className="py-4 px-5">Officiating Minister</th>
+                    <th className="py-4 px-5">Dedication Date</th>
+                    <th className="py-4 px-5">Status</th>
+                    {canManageRecords && <th className="py-4 px-5 text-right">Actions</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-sm font-normal">
@@ -590,7 +594,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                           <span>{error}</span>
                           <button 
                             onClick={fetchAllData}
-                            className="mt-2 text-xs bg-slate-100 text-slate-800 hover:bg-slate-200 px-4 py-2 rounded-lg font-bold transition"
+                            className="mt-2 text-xs bg-slate-100 text-slate-800 hover:bg-slate-200 px-4 py-2 rounded-lg font-bold transition cursor-pointer"
                           >
                             Retry
                           </button>
@@ -612,7 +616,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                           onClick={() => canManageRecords && handleOpenEditRow(record)}
                           className="hover:bg-emerald-50/40 cursor-pointer transition"
                         >
-                          <td className="py-4 px-6">
+                          <td className="py-4 px-5">
                             <div className="font-bold text-slate-900 text-base flex items-center gap-2">
                               <span>{childName}</span>
                             </div>
@@ -621,7 +625,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                             </div>
                           </td>
 
-                          <td className="py-4 px-6">
+                          <td className="py-4 px-5">
                             <div className="flex items-center gap-1.5 text-slate-800 font-semibold text-sm">
                               <Heart size={14} className="text-rose-500 shrink-0" />
                               <span>F: {fatherName} | M: {motherName}</span>
@@ -631,26 +635,26 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                             </div>
                           </td>
 
-                          <td className="py-4 px-6">
+                          <td className="py-4 px-5">
                             <div className="flex items-center gap-2 font-bold text-slate-800 text-sm">
-                              <UserCheck size={16} className="text-emerald-600" /> {officiatingPastor}
+                              <UserCheck size={16} className="text-emerald-600 shrink-0" /> {officiatingPastor}
                             </div>
                           </td>
 
-                          <td className="py-4 px-6">
+                          <td className="py-4 px-5">
                             <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm">
-                              <Calendar size={14} className="text-slate-400" /> {dedicationDate}
+                              <Calendar size={14} className="text-slate-400 shrink-0" /> {dedicationDate}
                             </div>
                           </td>
 
-                          <td className="py-4 px-6">
+                          <td className="py-4 px-5">
                             <span className={`inline-flex items-center px-3.5 py-1 rounded-full text-xs border ${getStatusBadge(record.status)}`}>
                               {record.status}
                             </span>
                           </td>
 
                           {canManageRecords && (
-                            <td className="py-4 px-6 text-right" onClick={(e) => e.stopPropagation()}>
+                            <td className="py-4 px-5 text-right" onClick={(e) => e.stopPropagation()}>
                               <div className="flex items-center justify-end gap-2">
                                 {(record.status === 'Pending Collection' || record.status === 'Certificate Ready') && (
                                   <button
@@ -700,25 +704,25 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
 
             {/* PAGINATION FOOTER */}
             {!isLoading && !error && (
-              <div className="p-5 border-t border-slate-100 flex items-center justify-between text-sm font-semibold text-slate-600">
-                <div>
+              <div className="p-4 sm:p-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between text-xs sm:text-sm font-semibold text-slate-600 gap-3">
+                <div className="text-center sm:text-left">
                   Showing <span className="font-extrabold text-slate-900">{filteredDedications.length > 0 ? startIndex + 1 : 0}</span> to <span className="font-extrabold text-slate-900">{Math.min(startIndex + itemsPerPage, filteredDedications.length)}</span> of <span className="font-extrabold text-slate-900">{filteredDedications.length}</span> entries
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
                   <button
                     onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                     disabled={currentPage === 1}
                     className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 transition cursor-pointer"
                   >
-                    <ChevronLeft size={18} />
+                    <ChevronLeft size={16} />
                   </button>
 
                   {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
                     <button
                       key={page}
                       onClick={() => setCurrentPage(page)}
-                      className={`px-3.5 py-1.5 rounded-lg text-sm font-bold transition cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer ${
                         currentPage === page
                           ? 'bg-emerald-600 text-white'
                           : 'text-slate-700 border border-slate-200 hover:bg-slate-50'
@@ -733,7 +737,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                     disabled={currentPage === totalPages}
                     className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 transition cursor-pointer"
                   >
-                    <ChevronRight size={18} />
+                    <ChevronRight size={16} />
                   </button>
                 </div>
               </div>
@@ -744,16 +748,16 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
 
       {/* TAB 2: UPCOMING SCHEDULED DEDICATIONS VIEW */}
       {activeTab === 'schedule' && (
-        <div className="space-y-6">
-          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-4 sm:space-y-6">
+          <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h2 className="text-lg font-bold text-slate-900">Scheduled Child Dedication Services</h2>
+              <h2 className="text-base sm:text-lg font-bold text-slate-900">Scheduled Child Dedication Services</h2>
               <p className="text-xs text-slate-500 font-medium mt-0.5">Set upcoming dedication dates for church announcements and member bookings.</p>
             </div>
             {canManageRecords && (
               <button 
                 onClick={() => setIsScheduleModalOpen(true)}
-                className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl text-sm font-bold shadow-xs transition cursor-pointer"
+                className="w-full sm:w-auto flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer"
               >
                 <Plus size={18} />
                 <span>Set New Dedication Date</span>
@@ -761,14 +765,14 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
             )}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
             {upcomingSchedules.length > 0 ? (
               upcomingSchedules.map((schedule) => {
                 const schedId = schedule.id || schedule._id;
                 return (
-                  <div key={schedId} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs hover:border-emerald-300 transition relative flex flex-col justify-between">
+                  <div key={schedId} className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs hover:border-emerald-300 transition relative flex flex-col justify-between">
                     <div>
-                      <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+                      <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4 gap-2">
                         <span className="text-xs font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 px-3 py-1 rounded-full border border-emerald-200">
                           Upcoming Service
                         </span>
@@ -792,9 +796,9 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                         )}
                       </div>
 
-                      <h3 className="font-extrabold text-slate-900 text-lg mb-2">{schedule.title}</h3>
+                      <h3 className="font-extrabold text-slate-900 text-base sm:text-lg mb-2">{schedule.title}</h3>
                       
-                      <div className="space-y-2 text-sm text-slate-600 font-medium">
+                      <div className="space-y-2 text-xs sm:text-sm text-slate-600 font-medium">
                         <div className="flex items-center gap-2">
                           <Calendar size={16} className="text-emerald-600 shrink-0" />
                           <span>{schedule.scheduled_date || schedule.scheduledDate || 'Date Not Set'} ({schedule.scheduled_time || schedule.scheduledTime || '10:00 AM'})</span>
@@ -861,11 +865,11 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
       {/* MODAL 1: RECORD/EDIT CHILD DEDICATION */}
       {isRecordModalOpen && (
         <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-2xl w-full border border-slate-200 shadow-2xl overflow-hidden my-8">
-            <div className="bg-slate-900 p-6 flex items-center justify-between text-white">
+          <div className="bg-white rounded-2xl max-w-2xl w-full border border-slate-200 shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col">
+            <div className="bg-slate-900 p-4 sm:p-6 flex items-center justify-between text-white shrink-0">
               <div className="flex items-center gap-3">
                 <Baby size={22} className="text-emerald-400" />
-                <h3 className="font-bold text-lg">
+                <h3 className="font-bold text-base sm:text-lg">
                   {editingRecord ? 'Edit Child Dedication Record' : 'Record Child Dedication'}
                 </h3>
               </div>
@@ -873,11 +877,11 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                 onClick={() => { setIsRecordModalOpen(false); setEditingRecord(null); }} 
                 className="text-slate-400 hover:text-white transition cursor-pointer p-1.5 rounded-lg hover:bg-slate-800"
               >
-                <X size={22} />
+                <X size={20} />
               </button>
             </div>
 
-            <form onSubmit={handleFormSubmit} className="p-6 space-y-4 text-sm font-semibold max-h-[80vh] overflow-y-auto">
+            <form onSubmit={handleFormSubmit} className="p-4 sm:p-6 space-y-4 text-sm font-semibold overflow-y-auto flex-1">
               <div>
                 <label className="block text-slate-800 font-bold mb-1.5">Child's Full Name *</label>
                 <input 
@@ -886,7 +890,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                   value={formData.childName}
                   onChange={(e) => setFormData({ ...formData, childName: e.target.value })}
                   placeholder="e.g. Ethan Kipchumba Mwangi"
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                  className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
                 />
               </div>
 
@@ -899,7 +903,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                     value={formData.fatherName}
                     onChange={(e) => setFormData({ ...formData, fatherName: e.target.value })}
                     placeholder="Father's full name"
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                    className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
                   />
                 </div>
                 <div>
@@ -910,7 +914,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                     value={formData.motherName}
                     onChange={(e) => setFormData({ ...formData, motherName: e.target.value })}
                     placeholder="Mother's full name"
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                    className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
                   />
                 </div>
               </div>
@@ -923,7 +927,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                     required
                     value={formData.dob}
                     onChange={(e) => setFormData({ ...formData, dob: e.target.value })}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                    className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
                   />
                 </div>
                 <div>
@@ -933,7 +937,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                     required
                     value={formData.dedicationDate}
                     onChange={(e) => setFormData({ ...formData, dedicationDate: e.target.value })}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                    className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
                   />
                 </div>
               </div>
@@ -944,7 +948,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                   <select 
                     value={formData.officiatingPastor}
                     onChange={(e) => setFormData({ ...formData, officiatingPastor: e.target.value })}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none cursor-pointer"
+                    className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none cursor-pointer"
                   >
                     {pastorsList.map((pastor) => (
                       <option key={pastor} value={pastor}>{pastor}</option>
@@ -959,7 +963,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                     value={formData.phone}
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                     placeholder="+254 7..."
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                    className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
                   />
                 </div>
               </div>
@@ -1023,7 +1027,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                 <select 
                   value={formData.status}
                   onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none cursor-pointer"
+                  className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none cursor-pointer"
                 >
                   <option value="Processing">Processing</option>
                   <option value="Certificate Ready">Certificate Ready</option>
@@ -1032,18 +1036,18 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                 </select>
               </div>
 
-              <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-100 mt-6">
+              <div className="pt-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 border-t border-slate-100 mt-4">
                 <button 
                   type="button" 
                   onClick={() => { setIsRecordModalOpen(false); setEditingRecord(null); }}
-                  className="px-5 py-3 rounded-xl border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 transition cursor-pointer"
+                  className="px-5 py-2.5 sm:py-3 rounded-xl border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button 
                   type="submit" 
                   disabled={isSubmitting}
-                  className="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer"
+                  className="px-6 py-2.5 sm:py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl shadow-xs transition flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {isSubmitting && <Loader2 size={16} className="animate-spin" />}
                   <span>{isSubmitting ? 'Saving...' : editingRecord ? 'Update Record' : 'Save Record'}</span>
@@ -1056,22 +1060,22 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
 
       {/* MODAL 2: SET NEW UPCOMING DEDICATION SERVICE */}
       {isScheduleModalOpen && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden">
-            <div className="bg-slate-900 p-6 flex items-center justify-between text-white">
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col">
+            <div className="bg-slate-900 p-4 sm:p-6 flex items-center justify-between text-white shrink-0">
               <div className="flex items-center gap-3">
                 <CalendarCheck size={22} className="text-emerald-400" />
-                <h3 className="font-bold text-lg">Schedule Upcoming Dedication Date</h3>
+                <h3 className="font-bold text-base sm:text-lg">Schedule Upcoming Dedication Date</h3>
               </div>
               <button 
                 onClick={() => setIsScheduleModalOpen(false)} 
                 className="text-slate-400 hover:text-white transition cursor-pointer p-1.5 rounded-lg hover:bg-slate-800"
               >
-                <X size={22} />
+                <X size={20} />
               </button>
             </div>
 
-            <form onSubmit={handleScheduleSubmit} className="p-6 space-y-4 text-sm font-semibold">
+            <form onSubmit={handleScheduleSubmit} className="p-4 sm:p-6 space-y-4 text-sm font-semibold overflow-y-auto flex-1">
               <div>
                 <label className="block text-slate-800 font-bold mb-1.5">Service Title / Description</label>
                 <input 
@@ -1079,11 +1083,11 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                   value={scheduleData.title}
                   onChange={(e) => setScheduleData({ ...scheduleData, title: e.target.value })}
                   placeholder="e.g. Q4 Child Dedication Service"
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                  className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-slate-800 font-bold mb-1.5">Dedication Date *</label>
                   <input 
@@ -1091,7 +1095,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                     required
                     value={scheduleData.scheduledDate}
                     onChange={(e) => setScheduleData({ ...scheduleData, scheduledDate: e.target.value })}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                    className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
                   />
                 </div>
                 <div>
@@ -1100,12 +1104,12 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                     type="time" 
                     value={scheduleData.scheduledTime}
                     onChange={(e) => setScheduleData({ ...scheduleData, scheduledTime: e.target.value })}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                    className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-slate-800 font-bold mb-1.5">Venue</label>
                   <input 
@@ -1113,7 +1117,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                     value={scheduleData.venue}
                     onChange={(e) => setScheduleData({ ...scheduleData, venue: e.target.value })}
                     placeholder="Main Sanctuary"
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                    className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
                   />
                 </div>
                 <div>
@@ -1123,7 +1127,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                     value={scheduleData.maxCapacity}
                     onChange={(e) => setScheduleData({ ...scheduleData, maxCapacity: e.target.value })}
                     placeholder="20"
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                    className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
                   />
                 </div>
               </div>
@@ -1133,7 +1137,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                 <select 
                   value={scheduleData.officiatingPastor}
                   onChange={(e) => setScheduleData({ ...scheduleData, officiatingPastor: e.target.value })}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none cursor-pointer"
+                  className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none cursor-pointer"
                 >
                   {pastorsList.map((pastor) => (
                     <option key={pastor} value={pastor}>{pastor}</option>
@@ -1152,18 +1156,18 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                 />
               </div>
 
-              <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-100 mt-6">
+              <div className="pt-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 border-t border-slate-100 mt-4">
                 <button 
                   type="button" 
                   onClick={() => setIsScheduleModalOpen(false)}
-                  className="px-5 py-3 rounded-xl border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 transition cursor-pointer"
+                  className="px-5 py-2.5 sm:py-3 rounded-xl border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button 
                   type="submit" 
                   disabled={isSubmitting}
-                  className="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer"
+                  className="px-6 py-2.5 sm:py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl shadow-xs transition flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {isSubmitting && <Loader2 size={16} className="animate-spin" />}
                   <span>{isSubmitting ? 'Scheduling...' : 'Set Date'}</span>
@@ -1177,21 +1181,21 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
       {/* MODAL 3: QUICK EDIT DATE & OFFICIATING PASTOR (FOR SCHEDULED SERVICE TAB) */}
       {editingSchedule && (
         <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-2xl overflow-hidden">
-            <div className="bg-slate-900 p-6 flex items-center justify-between text-white">
+          <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="bg-slate-900 p-4 sm:p-6 flex items-center justify-between text-white shrink-0">
               <div className="flex items-center gap-3">
                 <UserPlus size={22} className="text-emerald-400" />
-                <h3 className="font-bold text-lg">Set Service Date & Pastor</h3>
+                <h3 className="font-bold text-base sm:text-lg">Set Service Date & Pastor</h3>
               </div>
               <button 
                 onClick={() => setEditingSchedule(null)} 
                 className="text-slate-400 hover:text-white transition cursor-pointer p-1.5 rounded-lg hover:bg-slate-800"
               >
-                <X size={22} />
+                <X size={20} />
               </button>
             </div>
 
-            <form onSubmit={handleSaveScheduleDetails} className="p-6 space-y-4 text-sm font-semibold">
+            <form onSubmit={handleSaveScheduleDetails} className="p-4 sm:p-6 space-y-4 text-sm font-semibold overflow-y-auto flex-1">
               <p className="text-xs text-slate-500 font-medium">
                 Updating details for: <span className="font-bold text-slate-800">{editingSchedule.title}</span>
               </p>
@@ -1203,7 +1207,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                   required
                   value={scheduleDetailForm.scheduledDate}
                   onChange={(e) => setScheduleDetailForm({ ...scheduleDetailForm, scheduledDate: e.target.value })}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                  className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
                 />
               </div>
 
@@ -1212,7 +1216,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                 <select 
                   value={scheduleDetailForm.officiatingPastor}
                   onChange={(e) => setScheduleDetailForm({ ...scheduleDetailForm, officiatingPastor: e.target.value })}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none cursor-pointer"
+                  className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none cursor-pointer"
                 >
                   {pastorsList.map((pastor) => (
                     <option key={pastor} value={pastor}>{pastor}</option>
@@ -1220,7 +1224,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                 </select>
               </div>
 
-              <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-100 mt-6">
+              <div className="pt-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 border-t border-slate-100 mt-4">
                 <button 
                   type="button" 
                   onClick={() => setEditingSchedule(null)}
@@ -1231,7 +1235,7 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                 <button 
                   type="submit" 
                   disabled={isSubmitting}
-                  className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer"
+                  className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl shadow-xs transition flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {isSubmitting && <Loader2 size={16} className="animate-spin" />}
                   <span>{isSubmitting ? 'Saving...' : 'Save Details'}</span>

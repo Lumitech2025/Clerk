@@ -297,8 +297,8 @@ const AdminUsers = () => {
           <div className="bg-white w-full max-w-xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
             <div className="bg-slate-950 p-6 text-white flex items-center justify-between">
               <div>
-                <h3 className="text-lg font-bold tracking-wide">ADD NEW OFFICIAL / USER</h3>
-                <p className="text-xs text-slate-400 mt-0.5">Register a leader or staff member to the CCIS system</p>
+                <h3 className="text-lg font-bold tracking-wide">ADD NEW OFFICIAL</h3>
+                
               </div>
               <button 
                 onClick={() => setIsModalOpen(false)} 
@@ -336,7 +336,7 @@ const AdminUsers = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold uppercase text-slate-600 mb-1">Username (User ID) *</label>
+                  <label className="block text-xs font-bold uppercase text-slate-600 mb-1">Username  *</label>
                   <input
                     type="text"
                     name="username"
@@ -389,7 +389,7 @@ const AdminUsers = () => {
 
               <div>
                 <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
-                  Assigned Department {form.designation === 'DEPT_LEADER' && '*'}
+                  Department {form.designation === 'DEPT_LEADER' && '*'}
                 </label>
                 <select
                   name="department_name"
@@ -414,7 +414,7 @@ const AdminUsers = () => {
               {/* Password & Confirm Password Inputs */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold uppercase text-slate-600 mb-1">Initial Password *</label>
+                  <label className="block text-xs font-bold uppercase text-slate-600 mb-1">Password *</label>
                   <div className="relative">
                     <input
                       type={showPassword ? 'text' : 'password'}
