@@ -1,15 +1,14 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  Droplets, 
-  Award, 
-  Clock, 
-  Plus, 
-  Search, 
-  Filter, 
-  Calendar, 
-  Phone, 
-  Mail, 
-  MapPin, 
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  Droplets,
+  Award,
+  Clock,
+  Search,
+  Calendar,
+  Phone,
+  Mail,
+  MapPin,
+  UserCheck,
   X,
   ChevronLeft,
   ChevronRight,
@@ -17,36 +16,52 @@ import {
   Loader2,
   Download,
   Printer,
-  Edit,
   MessageSquare,
   ClipboardList,
-  CheckCircle
+  CheckCircle,
+  RotateCcw
 } from 'lucide-react';
 
 import API from '../../../api/api';
 
-// KPI Card Helper (2-column friendly on phones, spacious on desktop)
-const KpiCard = ({ title, value, icon: Icon, valueColor, iconBg }) => (
-  <div className="bg-white p-3.5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-2 min-w-0">
+const KpiCard = ({ title, value, icon: Icon, accentBar, valueColor, iconBg }) => (
+  <div className="relative bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden flex items-center justify-between gap-3 min-w-0">
+    <div className={`absolute inset-x-0 top-0 h-1 ${accentBar}`} />
     <div className="min-w-0">
-      <p className="text-[10px] sm:text-xs font-bold text-slate-500 uppercase tracking-wider leading-tight">
+      <p className="text-xs font-semibold text-slate-500 leading-tight truncate">
         {title}
       </p>
-      <h3 className={`text-xl sm:text-3xl font-extrabold ${valueColor} mt-1.5 sm:mt-2 tracking-tight truncate`}>
+      <h3 className={`text-2xl sm:text-3xl font-bold ${valueColor} mt-1.5 tracking-tight truncate`}>
         {value}
       </h3>
     </div>
-    <div className={`p-2.5 sm:p-4 rounded-xl shrink-0 ${iconBg}`}>
-      <Icon className="w-4 h-4 sm:w-6 sm:h-6" />
+    <div className={`p-3 rounded-xl shrink-0 ${iconBg}`}>
+      <Icon className="w-5 h-5" />
     </div>
   </div>
 );
 
+const getInitials = (name = '') =>
+  name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('');
+
 const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
-  // Active Tab State: 'register' | 'requests'
+  // Active Tab State: 'register' (from MemberRecord) | 'requests' (from BaptismRecord)
   const [activeTab, setActiveTab] = useState('register');
 
-  const [baptisms, setBaptisms] = useState([]);
+  // Register (MemberRecord) State
+  const [members, setMembers] = useState([]);
+  const [totalBaptismsCount, setTotalBaptismsCount] = useState(0);
+  const [venues, setVenues] = useState([]);
+  const [pastors, setPastors] = useState([]);
+
+  // Baptism Requests (BaptismRecord) State
+  const [portalBaptisms, setPortalBaptisms] = useState([]);
+
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
@@ -62,21 +77,23 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
 
   // Filters State
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('All');
   const [venueFilter, setVenueFilter] = useState('All');
+  const [pastorFilter, setPastorFilter] = useState('All');
   const [dateFilter, setDateFilter] = useState('');
+  const [onlyDated, setOnlyDated] = useState(true);
 
-  // Pagination State
+  // Pagination State (Server-side for Register)
   const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(5);
+  const [itemsPerPage, setItemsPerPage] = useState(10);
 
-  // Modal & Form State
+  // Edit / Process Request Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
 
   const [formData, setFormData] = useState({
     fullName: '',
     gender: 'Male',
+    dob: '',
     phone: '',
     email: '',
     fatherName: '',
@@ -92,90 +109,182 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
     baptismCard: null
   });
 
-  const fetchBaptisms = async () => {
+  // Deduplicated, sorted dropdown options
+  const uniqueVenues = useMemo(
+    () =>
+      Array.from(
+        new Map(
+          venues
+            .map((v) => String(v || '').trim())
+            .filter(Boolean)
+            .map((v) => [v.toLowerCase(), v])
+        ).values()
+      ).sort((a, b) => a.localeCompare(b)),
+    [venues]
+  );
+
+  const canonicalizePastorClient = (raw = '') => {
+    const cleaned = raw.replace(/\s+/g, ' ').trim();
+    if (!cleaned) return '';
+    const low = cleaned.toLowerCase().replace(/`/g, "'");
+    if (low === 'pastor') return ' ';
+    if (low === 'pr. jacob akal' || low === 'jacob akal') return 'Pr. Jacob Akali';
+    if (low === 'elvis otieno anyango') return 'Elvis Otieno Onyango';
+    if (low === 'timothy ondigi guto' || low === 'pr. guto') return 'Pr. Timothy Guto';
+    return cleaned;
+  };
+
+  const uniquePastors = useMemo(
+    () =>
+      Array.from(
+        new Map(
+          pastors
+            .map((p) => canonicalizePastorClient(String(p || '')))
+            .filter(Boolean)
+            .map((p) => [p.toLowerCase(), p])
+        ).values()
+      ).sort((a, b) => a.localeCompare(b)),
+    [pastors]
+  );
+
+  const hasActiveFilters =
+    Boolean(searchTerm.trim()) ||
+    venueFilter !== 'All' ||
+    pastorFilter !== 'All' ||
+    Boolean(dateFilter) ||
+    onlyDated;
+
+  const handleResetFilters = () => {
+    setSearchTerm('');
+    setVenueFilter('All');
+    setPastorFilter('All');
+    setDateFilter('');
+    setOnlyDated(true);
+    setCurrentPage(1);
+  };
+
+  // Fetch Baptized Members from MemberRecord (ordered latest baptism_date first)
+  const fetchBaptizedMembers = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await API.get('/baptisms/');
+      const params = {
+        joining_method: 'Baptism',
+        ordering: '-baptism_date',
+        page: currentPage,
+        page_size: itemsPerPage
+      };
+      if (searchTerm.trim()) params.search = searchTerm.trim();
+      if (venueFilter !== 'All') params.baptism_location = venueFilter;
+      if (pastorFilter !== 'All') params.officiating_pastor = pastorFilter;
+      if (dateFilter) params.baptism_date = dateFilter;
+      if (onlyDated) params.has_baptism_date = 'true';
+
+      const response = await API.get('/member-records/', { params });
       const data = response.data;
-      setBaptisms(Array.isArray(data) ? data : data.results || []);
+
+      if (data && Array.isArray(data.results)) {
+        setMembers(data.results);
+        setTotalBaptismsCount(data.count);
+      } else if (Array.isArray(data)) {
+        setMembers(data);
+        setTotalBaptismsCount(data.length);
+      } else {
+        setMembers([]);
+        setTotalBaptismsCount(0);
+      }
       setError(null);
     } catch (err) {
       setError(err.response?.data?.detail || err.message);
     } finally {
       setLoading(false);
     }
-  };
+  }, [currentPage, itemsPerPage, searchTerm, venueFilter, pastorFilter, dateFilter, onlyDated]);
 
-  useEffect(() => {
-    fetchBaptisms();
+  // Fetch Unique Venues & Officiating Pastors for Dropdowns
+  const fetchFilterOptions = useCallback(async () => {
+    try {
+      const [venueRes, pastorRes] = await Promise.allSettled([
+        API.get('/member-records/baptism-venues/'),
+        API.get('/member-records/baptism-pastors/')
+      ]);
+
+      if (venueRes.status === 'fulfilled' && Array.isArray(venueRes.value.data)) {
+        setVenues(venueRes.value.data);
+      }
+      if (pastorRes.status === 'fulfilled' && Array.isArray(pastorRes.value.data)) {
+        setPastors(pastorRes.value.data);
+      }
+    } catch {
+      // Optional endpoints
+    }
   }, []);
 
-  // Filter Logic for Baptisms Register
-  const filteredBaptisms = baptisms.filter(item => {
-    const name = item.fullName || item.full_name || '';
-    const pastor = item.officiatingPastor || item.officiating_pastor || '';
-    const phone = item.phone || '';
-    const venue = item.placeOfBaptism || item.place_of_baptism || '';
-    const date = item.baptismDate || item.baptism_date || '';
-    
-    const matchesSearch = name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                          pastor.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          phone.includes(searchTerm);
-    const matchesStatus = statusFilter === 'All' || item.status === statusFilter;
-    const matchesVenue = venueFilter === 'All' || venue.toLowerCase().includes(venueFilter.toLowerCase());
-    const matchesDate = !dateFilter || date === dateFilter;
+  // Fetch Baptism Requests & Certificate Tracking from BaptismRecord
+  const fetchPortalRequests = useCallback(async () => {
+    try {
+      const response = await API.get('/baptisms/');
+      const data = response.data;
+      setPortalBaptisms(Array.isArray(data) ? data : data.results || []);
+    } catch (err) {
+      console.error('Failed to fetch baptism requests:', err);
+    }
+  }, []);
 
-    return matchesSearch && matchesStatus && matchesVenue && matchesDate;
-  });
+  useEffect(() => {
+    fetchPortalRequests();
+    fetchFilterOptions();
+  }, [fetchPortalRequests, fetchFilterOptions]);
+
+  useEffect(() => {
+    fetchBaptizedMembers();
+  }, [fetchBaptizedMembers]);
 
   // Requests submitted from Member Portal (Processing / Pending Pastor Assignment)
-  const baptismRequests = baptisms.filter(b => 
-    b.status === 'Processing' || b.officiating_pastor === 'Pending Assignment' || !b.cbm_minute_no
+  const baptismRequests = portalBaptisms.filter(
+    (b) => b.status === 'Processing' || b.officiating_pastor === 'Pending Assignment' || !b.cbm_minute_no
   );
 
-  const filteredRequests = baptismRequests.filter(item => {
+  const filteredRequests = baptismRequests.filter((item) => {
     const name = item.fullName || item.full_name || '';
     const phone = item.phone || '';
     const email = item.email || '';
-    return name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-           phone.includes(searchTerm) ||
-           email.toLowerCase().includes(searchTerm.toLowerCase());
+    return (
+      name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      phone.includes(searchTerm) ||
+      email.toLowerCase().includes(searchTerm.toLowerCase())
+    );
   });
 
-  // Extract Unique Venues for Dropdown
-  const uniqueVenues = Array.from(new Set(baptisms.map(b => b.placeOfBaptism || b.place_of_baptism).filter(Boolean)));
-
   // Pagination Calculation
-  const activeRecordsList = activeTab === 'register' ? filteredBaptisms : filteredRequests;
-  const effectivePerPage = itemsPerPage === 'All' ? activeRecordsList.length || 1 : parseInt(itemsPerPage);
-  const totalPages = Math.ceil(activeRecordsList.length / effectivePerPage) || 1;
-  const startIndex = (currentPage - 1) * effectivePerPage;
-  const currentRecords = activeRecordsList.slice(startIndex, startIndex + effectivePerPage);
+  const activeTotalCount = activeTab === 'register' ? totalBaptismsCount : filteredRequests.length;
+  const totalPages = Math.ceil(activeTotalCount / itemsPerPage) || 1;
+  const currentRecords =
+    activeTab === 'register'
+      ? members
+      : filteredRequests.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
   // Checkbox Multi-Selection Handlers
   const handleSelectAllOnPage = () => {
-    const currentPageIds = currentRecords.map(r => r.id);
-    const allSelected = currentPageIds.every(id => selectedIds.includes(id));
+    const currentPageIds = currentRecords.map((r) => r.id);
+    const allSelected = currentPageIds.length > 0 && currentPageIds.every((id) => selectedIds.includes(id));
 
     if (allSelected) {
-      setSelectedIds(prev => prev.filter(id => !currentPageIds.includes(id)));
+      setSelectedIds((prev) => prev.filter((id) => !currentPageIds.includes(id)));
     } else {
-      setSelectedIds(prev => Array.from(new Set([...prev, ...currentPageIds])));
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...currentPageIds])));
     }
   };
 
   const handleToggleSelectOne = (id, e) => {
     if (e) e.stopPropagation();
-    setSelectedIds(prev => 
-      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
-    );
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   };
 
   // Open Bulk SMS Modal
   const handleOpenBulkSmsModal = () => {
-    const targets = baptisms.filter(b => selectedIds.includes(b.id));
+    const targets = members.filter((m) => selectedIds.includes(m.id));
     setSmsTargetRecords(targets);
-    setSmsMessage("Greetings from Newlife Church Clerk Desk! Please be reminded regarding your baptism process/certificate collection status.");
+    setSmsMessage('Greetings from Newlife Church Clerk Desk! Please be reminded regarding your baptism record.');
     setIsSmsModalOpen(true);
   };
 
@@ -183,7 +292,9 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
   const handleOpenSingleSmsModal = (record, e) => {
     if (e) e.stopPropagation();
     setSmsTargetRecords([record]);
-    setSmsMessage(`Dear ${record.full_name || record.fullName}, your baptism certificate is ready for collection at the Clerk Desk. God bless you!`);
+    setSmsMessage(
+      `Dear ${record.full_name}, greetings from Newlife Church Clerk Desk regarding your baptism record. God bless you!`
+    );
     setIsSmsModalOpen(true);
   };
 
@@ -193,7 +304,7 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
     setSendingSms(true);
 
     try {
-      const recipientIds = smsTargetRecords.map(r => r.id);
+      const recipientIds = smsTargetRecords.map((r) => r.id);
       await API.post('/baptisms/send-bulk-sms/', {
         recipient_ids: recipientIds,
         message: smsMessage
@@ -209,43 +320,24 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
     }
   };
 
-  // Reset form modal
-  const handleOpenCreateModal = () => {
-    setEditingId(null);
-    setFormData({
-      fullName: '',
-      gender: 'Male',
-      phone: '',
-      email: '',
-      fatherName: '',
-      fatherPhone: '',
-      motherName: '',
-      motherPhone: '',
-      officiatingPastor: '',
-      placeOfBaptism: 'Newlife Main Sanctuary',
-      baptismDate: '',
-      cbmMinuteNo: '',
-      status: 'Processing',
-      baptismInfoForm: null,
-      baptismCard: null
-    });
-    setIsModalOpen(true);
-  };
-
-  // Open modal and populate candidate details from member portal request
+  // Open modal and populate candidate details from baptism request
   const handleProcessRequest = (request, e) => {
     if (e) e.stopPropagation();
     setEditingId(request.id);
     setFormData({
       fullName: request.full_name || request.fullName || '',
       gender: request.gender || 'Male',
+      dob: request.dob || request.date_of_birth || '',
       phone: request.phone || '',
       email: request.email || '',
       fatherName: request.father_name || '',
       fatherPhone: request.father_phone || '',
       motherName: request.mother_name || '',
       motherPhone: request.mother_phone || '',
-      officiatingPastor: request.officiating_pastor && request.officiating_pastor !== 'Pending Assignment' ? request.officiating_pastor : '',
+      officiatingPastor:
+        request.officiating_pastor && request.officiating_pastor !== 'Pending Assignment'
+          ? request.officiating_pastor
+          : '',
       placeOfBaptism: request.place_of_baptism || 'Newlife Main Sanctuary',
       baptismDate: request.baptism_date || '',
       cbmMinuteNo: request.cbm_minute_no || '',
@@ -256,33 +348,10 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
     setIsModalOpen(true);
   };
 
-  // Pre-fill form modal for editing
-  const handleOpenEditModal = (record, e) => {
-    if (e) e.stopPropagation();
-    setEditingId(record.id);
-    setFormData({
-      fullName: record.full_name || record.fullName || '',
-      gender: record.gender || 'Male',
-      phone: record.phone || '',
-      email: record.email || '',
-      fatherName: record.father_name || '',
-      fatherPhone: record.father_phone || '',
-      motherName: record.mother_name || '',
-      motherPhone: record.mother_phone || '',
-      officiatingPastor: record.officiating_pastor || record.officiatingPastor || '',
-      placeOfBaptism: record.place_of_baptism || record.placeOfBaptism || 'Newlife Main Sanctuary',
-      baptismDate: record.baptism_date || record.baptismDate || '',
-      cbmMinuteNo: record.cbm_minute_no || '',
-      status: record.status || 'Processing',
-      baptismInfoForm: null,
-      baptismCard: null
-    });
-    setIsModalOpen(true);
-  };
-
-  // Submit Handler (Create/Update Baptism Record)
+  // Submit Handler (Update Baptism Request)
   const handleFormSubmit = async (e) => {
     e.preventDefault();
+    if (!editingId) return;
     setSubmitting(true);
 
     try {
@@ -294,6 +363,7 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
         payload = new FormData();
         payload.append('full_name', formData.fullName);
         payload.append('gender', formData.gender);
+        if (formData.dob) payload.append('dob', formData.dob);
         payload.append('phone', formData.phone);
         payload.append('email', formData.email || '');
         payload.append('father_name', formData.fatherName || '');
@@ -312,6 +382,7 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
         payload = {
           full_name: formData.fullName,
           gender: formData.gender,
+          dob: formData.dob || null,
           phone: formData.phone,
           email: formData.email || '',
           father_name: formData.fatherName || '',
@@ -322,54 +393,59 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
           place_of_baptism: formData.placeOfBaptism,
           baptism_date: formData.baptismDate,
           cbm_minute_no: formData.cbmMinuteNo || '',
-          status: formData.status,
+          status: formData.status
         };
       }
 
-      if (editingId) {
-        await API.patch(`/baptisms/${editingId}/`, payload, config);
-      } else {
-        await API.post('/baptisms/', payload, config);
-      }
-
+      await API.patch(`/baptisms/${editingId}/`, payload, config);
       setIsModalOpen(false);
-      fetchBaptisms();
+      fetchPortalRequests();
+      fetchBaptizedMembers();
     } catch (err) {
-      alert(`Failed to save baptism record: ${err.response?.data?.detail || err.message}`);
+      alert(`Failed to update baptism record: ${err.response?.data?.detail || err.message}`);
     } finally {
       setSubmitting(false);
     }
   };
 
-  // Export Data to CSV
+  // Export Current Page to CSV
   const handleExportCSV = () => {
-    const headers = ["Candidate Name", "Gender", "Phone Number", "Email", "Officiating Minister", "Baptism Date", "Venue", "Father Name", "Mother Name", "Status"];
-    const rows = filteredBaptisms.map(b => [
-      `"${b.full_name || b.fullName || ''}"`,
-      `"${b.gender || ''}"`,
-      `"${b.phone || ''}"`,
-      `"${b.email || ''}"`,
-      `"${b.officiating_pastor || b.officiatingPastor || ''}"`,
-      `"${b.baptism_date || b.baptismDate || ''}"`,
-      `"${b.place_of_baptism || b.placeOfBaptism || ''}"`,
-      `"${b.father_name || ''}"`,
-      `"${b.mother_name || ''}"`,
-      `"${b.status || ''}"`
+    const headers = [
+      'Full Name',
+      'Gender',
+      'Date of Birth',
+      'Phone Number',
+      'Email',
+      'Officiating Pastor',
+      'Baptism Date',
+      'Venue'
+    ];
+    const rows = members.map((m) => [
+      `"${m.full_name || ''}"`,
+      `"${m.gender || ''}"`,
+      `"${m.date_of_birth || ''}"`,
+      `"${m.phone_number || ''}"`,
+      `"${m.email || ''}"`,
+      `"${m.officiating_pastor || ''}"`,
+      `"${m.baptism_date || ''}"`,
+      `"${m.baptism_location || ''}"`
     ]);
 
-    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map(e => e.join(","))].join("\n");
+    const csvContent =
+      'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
     const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `Baptism_Register_${new Date().toISOString().slice(0, 10)}.csv`);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute('download', `Baptism_Register_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   };
 
-  // Export Data to PDF / Print
+  // Export Current Page to PDF / Print
   const handleExportPDF = () => {
     const printWindow = window.open('', '_blank');
+    if (!printWindow) return;
     const tableHtml = `
       <html>
         <head>
@@ -378,7 +454,7 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
             body { font-family: Arial, sans-serif; padding: 20px; }
             h2 { text-align: center; margin-bottom: 20px; }
             table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-            th, td { border: 1px solid #cbd5e1; padding: 10px; text-align: left; font-size: 12px; }
+            th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; font-size: 11px; }
             th { background-color: #f1f5f9; font-weight: bold; }
           </style>
         </head>
@@ -387,29 +463,33 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
           <table>
             <thead>
               <tr>
-                <th>Candidate</th>
+                <th>Full Name</th>
                 <th>Gender</th>
+                <th>Date of Birth</th>
                 <th>Phone</th>
                 <th>Email</th>
-                <th>Officiating Minister</th>
+                <th>Officiating Pastor</th>
                 <th>Baptism Date</th>
                 <th>Venue</th>
-                <th>Status</th>
               </tr>
             </thead>
             <tbody>
-              ${filteredBaptisms.map(b => `
+              ${members
+                .map(
+                  (m) => `
                 <tr>
-                  <td>${b.full_name || b.fullName || ''}</td>
-                  <td>${b.gender || ''}</td>
-                  <td>${b.phone || ''}</td>
-                  <td>${b.email || 'N/A'}</td>
-                  <td>${b.officiating_pastor || b.officiatingPastor || ''}</td>
-                  <td>${b.baptism_date || b.baptismDate || ''}</td>
-                  <td>${b.place_of_baptism || b.placeOfBaptism || ''}</td>
-                  <td>${b.status || ''}</td>
+                  <td>${m.full_name || ''}</td>
+                  <td>${m.gender || ''}</td>
+                  <td>${m.date_of_birth || '—'}</td>
+                  <td>${m.phone_number || '—'}</td>
+                  <td>${m.email || '—'}</td>
+                  <td>${m.officiating_pastor || '—'}</td>
+                  <td>${m.baptism_date || '—'}</td>
+                  <td>${m.baptism_location || '—'}</td>
                 </tr>
-              `).join('')}
+              `
+                )
+                .join('')}
             </tbody>
           </table>
         </body>
@@ -420,160 +500,241 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
     printWindow.print();
   };
 
-  // Status Styling Helper
-  const getStatusStyle = (status) => {
-    switch (status) {
-      case 'Certificate Collected': return 'bg-emerald-50 text-emerald-700 border-emerald-300';
-      case 'Certificate Ready': return 'bg-blue-50 text-blue-700 border-blue-300';
-      case 'Pending Collection': return 'bg-amber-50 text-amber-700 border-amber-300';
-      case 'Processing': return 'bg-purple-50 text-purple-700 border-purple-300';
-      default: return 'bg-slate-50 text-slate-700 border-slate-300';
-    }
+  const getVisiblePages = () => {
+    if (totalPages <= 7) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const pages = new Set([1, 2, currentPage - 1, currentPage, currentPage + 1, totalPages - 1, totalPages]);
+    return Array.from(pages)
+      .filter((p) => p >= 1 && p <= totalPages)
+      .sort((a, b) => a - b);
   };
 
-  const isAllCurrentPageSelected = currentRecords.length > 0 && currentRecords.every(r => selectedIds.includes(r.id));
+  const isAllCurrentPageSelected =
+    currentRecords.length > 0 && currentRecords.every((r) => selectedIds.includes(r.id));
 
   return (
-    <div className="space-y-4 sm:space-y-6 font-sans text-slate-800 antialiased min-w-0">
-      
-      {/* 1. KPI STAT CARDS (2 columns on phone, 4 columns on lg) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
-        <KpiCard title="Total Baptisms" value={baptisms.length} icon={Droplets} valueColor="text-emerald-600" iconBg="bg-emerald-50 text-emerald-600" />
-        <KpiCard title="Portal Requests" value={baptismRequests.length} icon={ClipboardList} valueColor="text-cyan-600" iconBg="bg-cyan-50 text-cyan-600" />
-        <KpiCard title="Certificates Collected" value={baptisms.filter(b => b.status === 'Certificate Collected').length} icon={Award} valueColor="text-indigo-600" iconBg="bg-indigo-50 text-indigo-600" />
-        <KpiCard title="Pending Collection" value={baptisms.filter(b => ['Pending Collection', 'Certificate Ready'].includes(b.status)).length} icon={Clock} valueColor="text-amber-600" iconBg="bg-amber-50 text-amber-600" />
+    <div className="font-sans space-y-5 text-slate-800 text-sm leading-relaxed min-w-0">
+      {/* 1. KPI STAT CARDS */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <KpiCard
+          title="Total Baptisms"
+          value={totalBaptismsCount.toLocaleString()}
+          icon={Droplets}
+          accentBar="bg-emerald-500"
+          valueColor="text-slate-900"
+          iconBg="bg-emerald-50 text-emerald-600"
+        />
+        <KpiCard
+          title="Baptism Requests"
+          value={baptismRequests.length}
+          icon={ClipboardList}
+          accentBar="bg-cyan-500"
+          valueColor="text-cyan-700"
+          iconBg="bg-cyan-50 text-cyan-600"
+        />
+        <KpiCard
+          title="Certificates Collected"
+          value={portalBaptisms.filter((b) => b.status === 'Certificate Collected').length}
+          icon={Award}
+          accentBar="bg-indigo-500"
+          valueColor="text-indigo-700"
+          iconBg="bg-indigo-50 text-indigo-600"
+        />
+        <KpiCard
+          title="Pending Collection"
+          value={portalBaptisms.filter((b) => ['Pending Collection', 'Certificate Ready'].includes(b.status)).length}
+          icon={Clock}
+          accentBar="bg-amber-500"
+          valueColor="text-amber-700"
+          iconBg="bg-amber-50 text-amber-600"
+        />
       </div>
 
-      {/* TOGGLE TAB SYSTEM: SWITCH BETWEEN REGISTER & MEMBER PORTAL REQUESTS */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-xs">
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+      {/* TOGGLE TAB SYSTEM */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-1.5 rounded-2xl border border-slate-200/80 shadow-xs">
+        <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
           <button
-            onClick={() => { setActiveTab('register'); setCurrentPage(1); }}
-            className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3.5 sm:px-5 py-2.5 rounded-xl font-extrabold text-xs transition cursor-pointer ${
+            onClick={() => {
+              setActiveTab('register');
+              setCurrentPage(1);
+            }}
+            className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-sm transition cursor-pointer ${
               activeTab === 'register'
-                ? 'bg-slate-900 text-white shadow'
+                ? 'bg-slate-900 text-white shadow-xs'
                 : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
             }`}
           >
             <Droplets size={16} className={activeTab === 'register' ? 'text-emerald-400' : 'text-slate-400'} />
             <span>Baptisms</span>
-            <span className={`px-2 py-0.5 rounded-full text-[10px] ${activeTab === 'register' ? 'bg-emerald-500/30 text-emerald-300' : 'bg-slate-200 text-slate-700'}`}>
-              {baptisms.length}
+            <span
+              className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                activeTab === 'register' ? 'bg-emerald-500/25 text-emerald-300' : 'bg-slate-200/80 text-slate-700'
+              }`}
+            >
+              {totalBaptismsCount.toLocaleString()}
             </span>
           </button>
 
           <button
-            onClick={() => { setActiveTab('requests'); setCurrentPage(1); }}
-            className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3.5 sm:px-5 py-2.5 rounded-xl font-extrabold text-xs transition cursor-pointer ${
+            onClick={() => {
+              setActiveTab('requests');
+              setCurrentPage(1);
+            }}
+            className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-sm transition cursor-pointer ${
               activeTab === 'requests'
-                ? 'bg-slate-900 text-white shadow'
+                ? 'bg-slate-900 text-white shadow-xs'
                 : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
             }`}
           >
             <ClipboardList size={16} className={activeTab === 'requests' ? 'text-cyan-400' : 'text-slate-400'} />
             <span>Baptism Requests</span>
-            <span className={`px-2 py-0.5 rounded-full text-[10px] ${activeTab === 'requests' ? 'bg-cyan-500/30 text-cyan-300' : 'bg-slate-200 text-slate-700'}`}>
+            <span
+              className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                activeTab === 'requests' ? 'bg-cyan-500/25 text-cyan-300' : 'bg-slate-200/80 text-slate-700'
+              }`}
+            >
               {baptismRequests.length}
             </span>
           </button>
         </div>
 
-        <span className="hidden md:inline-block text-xs font-semibold text-slate-400 pr-4">
-          {activeTab === 'register' ? 'Official Church Roll' : 'Pending Baptism Requests'}
+        <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 pr-3">
+          <span className="w-2 h-2 rounded-full bg-emerald-500" />
+          {activeTab === 'register' ? 'Official Church Roll · Latest First' : 'Pending Baptism Requests'}
         </span>
       </div>
 
       {/* 2. FILTERS & EXPORT TOOLBAR */}
-      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col gap-4">
-        
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
-          
+      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-3.5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           {/* Search Bar */}
           <div className="relative flex-1 max-w-full md:max-w-md">
-            <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input 
+            <Search size={17} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
               type="text"
-              placeholder={activeTab === 'register' ? "Search candidate, pastor, or phone..." : "Search applicant, phone, or email..."}
+              placeholder={
+                activeTab === 'register'
+                  ? 'Search name, pastor, venue, or phone...'
+                  : 'Search applicant, phone, or email...'
+              }
               value={searchTerm}
-              onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
-              className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium focus:outline-none focus:border-emerald-500 focus:bg-white transition"
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full pl-10 pr-4 py-2 bg-slate-50/80 border border-slate-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 focus:bg-white transition"
             />
           </div>
 
-          {/* EXPORT & ACTION BUTTONS */}
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full md:w-auto">
-            {activeTab === 'register' && (
-              <>
-                <button
-                  onClick={handleExportCSV}
-                  className="flex-1 sm:flex-initial flex items-center justify-center gap-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs px-3.5 sm:px-4 py-2.5 rounded-xl shadow-xs transition cursor-pointer"
-                >
-                  <Download size={15} /> <span>Export CSV</span>
-                </button>
-                <button
-                  onClick={handleExportPDF}
-                  className="flex-1 sm:flex-initial flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-950 text-white font-semibold text-xs px-3.5 sm:px-4 py-2.5 rounded-xl shadow-xs transition cursor-pointer"
-                >
-                  <Printer size={15} /> <span>Print / PDF</span>
-                </button>
-              </>
-            )}
-            <button 
-              onClick={handleOpenCreateModal}
-              className="w-full sm:w-auto flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 sm:px-5 py-2.5 rounded-xl text-xs font-bold shadow-xs transition cursor-pointer"
-            >
-              <Plus size={16} />
-              <span>Record Baptism</span>
-            </button>
-          </div>
+          {/* EXPORT BUTTONS */}
+          {activeTab === 'register' && (
+            <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+              <button
+                onClick={handleExportCSV}
+                className="flex-1 sm:flex-initial flex items-center justify-center gap-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm px-4 py-2 rounded-xl shadow-xs transition cursor-pointer"
+              >
+                <Download size={16} /> <span>Export CSV</span>
+              </button>
+              <button
+                onClick={handleExportPDF}
+                className="flex-1 sm:flex-initial flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-950 text-white font-semibold text-sm px-4 py-2 rounded-xl shadow-xs transition cursor-pointer"
+              >
+                <Printer size={16} /> <span>Print / PDF</span>
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* SECOND ROW FILTERS: Status, Venue, Date (Only active for register view) */}
+        {/* SECOND ROW FILTERS: Venue, Officiating Pastor, Date, Dated Toggle, Reset */}
         {activeTab === 'register' && (
-          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 pt-3 border-t border-slate-100">
-            <div className="flex items-center gap-2 bg-slate-50 px-3 py-2 rounded-xl border border-slate-300 w-full sm:w-auto">
-              <Filter size={16} className="text-slate-400 shrink-0" />
-              <select 
-                value={statusFilter} 
-                onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }}
-                className="w-full bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer"
-              >
-                <option value="All">All Statuses</option>
-                <option value="Processing">Processing</option>
-                <option value="Certificate Ready">Certificate Ready</option>
-                <option value="Pending Collection">Pending Collection</option>
-                <option value="Certificate Collected">Certificate Collected</option>
-              </select>
-            </div>
-
-            <div className="flex items-center gap-2 bg-slate-50 px-3 py-2 rounded-xl border border-slate-300 w-full sm:w-auto">
-              <MapPin size={16} className="text-slate-400 shrink-0" />
-              <select 
-                value={venueFilter} 
-                onChange={(e) => { setVenueFilter(e.target.value); setCurrentPage(1); }}
-                className="w-full bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer"
+          <div className="flex flex-wrap items-center gap-2.5 pt-3 border-t border-slate-100">
+            {/* Venue Filter */}
+            <div className="flex items-center gap-2 bg-white px-3.5 py-2 rounded-xl border border-slate-200/80 w-full sm:w-auto">
+              <MapPin size={16} className="text-emerald-600 shrink-0" />
+              <select
+                value={venueFilter}
+                onChange={(e) => {
+                  setVenueFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="w-full bg-transparent text-sm font-semibold text-slate-800 focus:outline-none cursor-pointer"
               >
                 <option value="All">All Venues</option>
-                {uniqueVenues.map((v, i) => (
-                  <option key={i} value={v}>{v}</option>
+                {uniqueVenues.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
                 ))}
               </select>
             </div>
 
-            <div className="flex items-center gap-2 bg-slate-50 px-3 py-2 rounded-xl border border-slate-300 w-full sm:w-auto">
+            {/* Officiating Pastor Filter */}
+            <div className="flex items-center gap-2 bg-white px-3.5 py-2 rounded-xl border border-slate-200/80 w-full sm:w-auto">
+              <UserCheck size={16} className="text-indigo-600 shrink-0" />
+              <select
+                value={pastorFilter}
+                onChange={(e) => {
+                  setPastorFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="w-full bg-transparent text-sm font-semibold text-slate-800 focus:outline-none cursor-pointer"
+              >
+                <option value="All">All Officiating Pastors</option>
+                {uniquePastors.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Baptism Date Filter */}
+            <div className="flex items-center gap-2 bg-white px-3.5 py-2 rounded-xl border border-slate-200/80 w-full sm:w-auto">
               <Calendar size={16} className="text-slate-400 shrink-0" />
-              <input 
+              <input
                 type="date"
                 value={dateFilter}
-                onChange={(e) => { setDateFilter(e.target.value); setCurrentPage(1); }}
-                className="w-full bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer"
+                onChange={(e) => {
+                  setDateFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="w-full bg-transparent text-sm font-semibold text-slate-800 focus:outline-none cursor-pointer"
               />
               {dateFilter && (
-                <button onClick={() => setDateFilter('')} className="text-slate-400 hover:text-slate-600 shrink-0">
+                <button
+                  onClick={() => {
+                    setDateFilter('');
+                    setCurrentPage(1);
+                  }}
+                  className="text-slate-400 hover:text-slate-600 shrink-0 cursor-pointer"
+                >
                   <X size={14} />
                 </button>
               )}
             </div>
+
+            {/* Dated Records Toggle */}
+            <label className="inline-flex items-center gap-2 bg-white px-3.5 py-2 rounded-xl border border-slate-200/80 text-sm font-medium text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={onlyDated}
+                onChange={(e) => {
+                  setOnlyDated(e.target.checked);
+                  setCurrentPage(1);
+                }}
+                className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+              />
+              <span>With Baptism Date</span>
+            </label>
+
+            {hasActiveFilters && (
+              <button
+                onClick={handleResetFilters}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200/80 transition cursor-pointer"
+              >
+                <RotateCcw size={13} />
+                <span>Reset</span>
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -582,15 +743,15 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
       {selectedIds.length > 0 && activeTab === 'register' && (
         <div className="bg-slate-900 text-white p-3.5 sm:p-4 rounded-2xl shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-slate-800">
           <div className="flex items-center gap-3">
-            <div className="bg-emerald-500 text-slate-950 font-extrabold text-xs px-2.5 py-1 rounded-lg shrink-0">
+            <div className="bg-emerald-500 text-slate-950 font-bold text-xs px-2.5 py-1 rounded-lg shrink-0">
               {selectedIds.length} Selected
             </div>
-            <span className="text-xs text-slate-300 font-medium">Participants selected across candidates register</span>
+            <span className="text-xs text-slate-300 font-medium">Members selected from Baptism Register</span>
           </div>
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={handleOpenBulkSmsModal}
-              className="flex-1 sm:flex-initial flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer"
+              className="flex-1 sm:flex-initial flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer"
             >
               <Send size={14} />
               <span>Send SMS ({selectedIds.length})</span>
@@ -605,21 +766,24 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
         </div>
       )}
 
-      {/* TAB 1: BAPTISM REGISTER DATA TABLE */}
+      {/* TAB 1: BAPTISM REGISTER (FROM MEMBER RECORDS) */}
       {activeTab === 'register' && (
-        <div className="bg-white rounded-2xl border border-slate-300 shadow-xs overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-slate-900">Baptism Register</h2>
-            <span className="text-xs font-bold bg-slate-100 text-slate-700 px-3 py-1 rounded-lg border border-slate-200 shrink-0">
-              {filteredBaptisms.length} Records
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 bg-gradient-to-r from-slate-50 via-white to-emerald-50/40 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">Baptism Register</h2>
+              <p className="text-xs text-slate-500">Synced from ACMS Member Records · Sorted by latest baptism date</p>
+            </div>
+            <span className="text-xs font-semibold bg-white text-slate-700 px-3 py-1.5 rounded-xl border border-slate-200 shrink-0">
+              {totalBaptismsCount.toLocaleString()} Records
             </span>
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] text-left border-collapse border-spacing-0">
+            <table className="w-full min-w-[1040px] text-left border-collapse border-t border-slate-200 text-xs sm:text-sm">
               <thead>
-                <tr className="bg-slate-100 border-b border-slate-300 text-xs font-extrabold uppercase text-slate-600 tracking-wider">
-                  <th className="py-3.5 px-3 border-r border-slate-200 text-center w-12">
+                <tr className="bg-slate-100 border-b border-slate-300 text-xs font-bold uppercase text-slate-800">
+                  <th className="py-3.5 px-3 text-center w-11">
                     <input
                       type="checkbox"
                       checked={isAllCurrentPageSelected}
@@ -627,22 +791,22 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
                       className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
                     />
                   </th>
-                  <th className="py-3.5 px-4 border-r border-slate-200">Candidate</th>
-                  <th className="py-3.5 px-4 border-r border-slate-200 text-center">Gender</th>
-                  <th className="py-3.5 px-4 border-r border-slate-200">Phone</th>
-                  <th className="py-3.5 px-4 border-r border-slate-200">Email</th>
-                  <th className="py-3.5 px-4 border-r border-slate-200">Officiating Minister</th>
-                  <th className="py-3.5 px-4 border-r border-slate-200">Baptism Date</th>
-                  <th className="py-3.5 px-4 border-r border-slate-200">Venue</th>
-                  <th className="py-3.5 px-4 border-r border-slate-200 text-center">Status</th>
-                  <th className="py-3.5 px-4 text-center">Actions</th>
+                  <th className="py-3.5 px-4">Full Name</th>
+                  <th className="py-3.5 px-3 text-center">Gender</th>
+                  <th className="py-3.5 px-3">Date of Birth</th>
+                  <th className="py-3.5 px-4">Phone Number</th>
+                  <th className="py-3.5 px-4">Email</th>
+                  <th className="py-3.5 px-4">Officiating Pastor</th>
+                  <th className="py-3.5 px-3">Baptism Date</th>
+                  <th className="py-3.5 px-4">Venue</th>
+                  <th className="py-3.5 px-4 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 text-sm font-medium text-slate-700">
+              <tbody className="divide-y divide-slate-200 text-slate-800">
                 {loading ? (
                   <tr>
-                    <td colSpan={10} className="text-center py-12">
-                      <div className="flex items-center justify-center gap-2 text-slate-500 font-semibold">
+                    <td colSpan={10} className="text-center py-14">
+                      <div className="flex items-center justify-center gap-2 text-slate-500 font-medium">
                         <Loader2 className="animate-spin text-emerald-600" size={20} />
                         <span>Loading baptism records...</span>
                       </div>
@@ -659,12 +823,11 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
                     const isSelected = selectedIds.includes(record.id);
 
                     return (
-                      <tr 
-                        key={record.id} 
-                        onClick={(e) => handleOpenEditModal(record, e)}
-                        className={`hover:bg-slate-50 transition cursor-pointer ${isSelected ? 'bg-emerald-50/40' : ''}`}
+                      <tr
+                        key={record.id}
+                        className={`hover:bg-slate-50 transition-colors ${isSelected ? 'bg-emerald-50/50' : ''}`}
                       >
-                        <td className="py-3.5 px-3 border-r border-slate-200 text-center" onClick={(e) => e.stopPropagation()}>
+                        <td className="py-3 px-3 text-center">
                           <input
                             type="checkbox"
                             checked={isSelected}
@@ -672,66 +835,65 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
                             className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
                           />
                         </td>
-                        
-                        <td className="py-3.5 px-4 border-r border-slate-200 font-bold text-slate-900">
-                          {record.full_name || record.fullName}
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-7 h-7 rounded-full bg-slate-100 text-slate-700 font-semibold text-xs flex items-center justify-center shrink-0 border border-slate-200">
+                              {getInitials(record.full_name)}
+                            </div>
+                            <span className="font-semibold text-slate-900">{record.full_name}</span>
+                          </div>
                         </td>
-
-                        <td className="py-3.5 px-4 border-r border-slate-200 text-center font-semibold">
-                          {record.gender}
-                        </td>
-
-                        <td className="py-3.5 px-4 border-r border-slate-200 font-semibold">
-                          {record.phone}
-                        </td>
-
-                        <td className="py-3.5 px-4 border-r border-slate-200 font-medium text-slate-600">
-                          {record.email || 'N/A'}
-                        </td>
-
-                        <td className="py-3.5 px-4 border-r border-slate-200 font-semibold text-slate-800">
-                          {record.officiating_pastor || record.officiatingPastor}
-                        </td>
-
-                        <td className="py-3.5 px-4 border-r border-slate-200 font-semibold">
-                          {record.baptism_date || record.baptismDate}
-                        </td>
-
-                        <td className="py-3.5 px-4 border-r border-slate-200 font-medium">
-                          {record.place_of_baptism || record.placeOfBaptism}
-                        </td>
-
-                        <td className="py-3.5 px-4 border-r border-slate-200 text-center" onClick={(e) => e.stopPropagation()}>
-                          <span className={`inline-block text-xs font-extrabold px-3 py-1 rounded-full border ${getStatusStyle(record.status)}`}>
-                            {record.status}
+                        <td className="py-3 px-3 text-center">
+                          <span
+                            className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                              record.gender === 'Female'
+                                ? 'bg-rose-50 text-rose-700 border border-rose-200/70'
+                                : 'bg-sky-50 text-sky-700 border border-sky-200/70'
+                            }`}
+                          >
+                            {record.gender || '—'}
                           </span>
                         </td>
-
-                        <td className="py-3.5 px-4 text-center" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center justify-center gap-2">
-                            <button
-                              onClick={(e) => handleOpenEditModal(record, e)}
-                              className="p-1.5 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-100 transition cursor-pointer"
-                              title="Edit Record"
-                            >
-                              <Edit size={14} />
-                            </button>
-
-                            <button
-                              onClick={(e) => handleOpenSingleSmsModal(record, e)}
-                              className="bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-xs px-2.5 py-1.5 rounded-lg transition flex items-center gap-1 cursor-pointer"
-                              title="Send SMS Reminder"
-                            >
-                              <Send size={11} /> Reminder
-                            </button>
-                          </div>
+                        <td className="py-3 px-3 whitespace-nowrap text-slate-600">
+                          {record.date_of_birth || <span className="text-slate-300">—</span>}
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap text-slate-800">
+                          {record.phone_number || <span className="text-slate-300">—</span>}
+                        </td>
+                        <td className="py-3 px-4 text-slate-600 max-w-[210px] truncate" title={record.email || ''}>
+                          {record.email || <span className="text-slate-300">—</span>}
+                        </td>
+                        <td className="py-3 px-4 text-slate-800">
+                          {record.officiating_pastor || <span className="text-slate-300">—</span>}
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          {record.baptism_date ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-semibold text-xs border border-emerald-200/70">
+                              {record.baptism_date}
+                            </span>
+                          ) : (
+                            <span className="text-slate-300">—</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-slate-700">
+                          {record.baptism_location || <span className="text-slate-300">—</span>}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            onClick={(e) => handleOpenSingleSmsModal(record, e)}
+                            disabled={!record.phone_number}
+                            className="bg-amber-50 hover:bg-amber-500 text-amber-700 hover:text-white border border-amber-200/80 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-xs px-2.5 py-1.5 rounded-lg transition inline-flex items-center gap-1 cursor-pointer"
+                            title="Send SMS Reminder"
+                          >
+                            <Send size={12} /> Reminder
+                          </button>
                         </td>
                       </tr>
                     );
                   })
                 ) : (
                   <tr>
-                    <td colSpan={10} className="text-center py-10 text-slate-500 font-semibold">
+                    <td colSpan={10} className="text-center py-12 text-slate-400 font-medium text-sm">
                       No baptism records found matching current criteria.
                     </td>
                   </tr>
@@ -742,86 +904,69 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
         </div>
       )}
 
-      {/* TAB 2: MEMBER PORTAL BAPTISM REQUESTS */}
+      {/* TAB 2: BAPTISM REQUESTS */}
       {activeTab === 'requests' && (
-        <div className="bg-white rounded-2xl border border-slate-300 shadow-xs overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">Baptism Requests</h2>
-            </div>
-            <span className="text-xs font-bold bg-cyan-50 text-cyan-700 px-3 py-1 rounded-lg border border-cyan-200 shrink-0">
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-slate-900">Baptism Requests</h2>
+            <span className="text-xs font-semibold bg-cyan-50 text-cyan-700 px-3 py-1 rounded-lg border border-cyan-200 shrink-0">
               {filteredRequests.length} Pending
             </span>
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[740px] text-left border-collapse border-spacing-0">
+            <table className="w-full min-w-[740px] text-left border-collapse text-sm">
               <thead>
-                <tr className="bg-slate-100 border-b border-slate-300 text-xs font-extrabold uppercase text-slate-600 tracking-wider">
-                  <th className="py-3.5 px-4 border-r border-slate-200">Candidate Name</th>
-                  <th className="py-3.5 px-4 border-r border-slate-200">Date of Birth (DOB)</th>
-                  <th className="py-3.5 px-4 border-r border-slate-200 text-center">Gender</th>
-                  <th className="py-3.5 px-4 border-r border-slate-200">Phone Number</th>
-                  <th className="py-3.5 px-4 border-r border-slate-200">Email Address</th>
-                  <th className="py-3.5 px-4 border-r border-slate-200 text-center">Marital Status</th>
+                <tr className="bg-slate-100 border-b border-slate-300 text-xs font-bold uppercase text-slate-800">
+                  <th className="py-3.5 px-4">Candidate Name</th>
+                  <th className="py-3.5 px-4">Date of Birth (DOB)</th>
+                  <th className="py-3.5 px-4 text-center">Gender</th>
+                  <th className="py-3.5 px-4">Phone Number</th>
+                  <th className="py-3.5 px-4">Email Address</th>
                   <th className="py-3.5 px-4 text-center">Action / Process</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 text-sm font-medium text-slate-700">
-                {loading ? (
-                  <tr>
-                    <td colSpan={7} className="text-center py-12">
-                      <div className="flex items-center justify-center gap-2 text-slate-500 font-semibold">
-                        <Loader2 className="animate-spin text-cyan-600" size={20} />
-                        <span>Loading portal requests...</span>
-                      </div>
-                    </td>
-                  </tr>
-                ) : currentRecords.length > 0 ? (
+              <tbody className="divide-y divide-slate-200 text-slate-800">
+                {currentRecords.length > 0 ? (
                   currentRecords.map((req) => (
-                    <tr 
-                      key={req.id} 
+                    <tr
+                      key={req.id}
                       className="hover:bg-cyan-50/30 transition cursor-pointer"
                       onClick={(e) => handleProcessRequest(req, e)}
                     >
-                      <td className="py-3.5 px-4 border-r border-slate-200 font-bold text-slate-900">
+                      <td className="py-3.5 px-4 font-semibold text-slate-900">
                         {req.full_name || req.fullName}
                       </td>
-
-                      <td className="py-3.5 px-4 border-r border-slate-200 font-semibold text-slate-700">
+                      <td className="py-3.5 px-4 text-slate-700">
                         {req.dob || req.date_of_birth || 'Not Specified'}
                       </td>
-
-                      <td className="py-3.5 px-4 border-r border-slate-200 text-center font-semibold">
-                        <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs ${req.gender === 'Female' ? 'bg-pink-50 text-pink-700 border border-pink-200' : 'bg-blue-50 text-blue-700 border border-blue-200'}`}>
+                      <td className="py-3.5 px-4 text-center font-semibold">
+                        <span
+                          className={`inline-block px-2.5 py-0.5 rounded-full text-xs ${
+                            req.gender === 'Female'
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                              : 'bg-sky-50 text-sky-700 border border-sky-200'
+                          }`}
+                        >
                           {req.gender}
                         </span>
                       </td>
-
-                      <td className="py-3.5 px-4 border-r border-slate-200 font-semibold text-slate-900">
+                      <td className="py-3.5 px-4 text-slate-900">
                         <div className="flex items-center gap-1.5">
                           <Phone size={13} className="text-slate-400" />
                           <span>{req.phone}</span>
                         </div>
                       </td>
-
-                      <td className="py-3.5 px-4 border-r border-slate-200 font-medium text-slate-600">
+                      <td className="py-3.5 px-4 text-slate-600">
                         <div className="flex items-center gap-1.5">
                           <Mail size={13} className="text-slate-400" />
                           <span>{req.email || 'N/A'}</span>
                         </div>
                       </td>
-
-                      <td className="py-3.5 px-4 border-r border-slate-200 text-center font-semibold">
-                        <span className="inline-block px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200 text-xs">
-                          {req.maritalStatus || req.marital_status || 'Single'}
-                        </span>
-                      </td>
-
                       <td className="py-3.5 px-4 text-center" onClick={(e) => e.stopPropagation()}>
                         <button
                           onClick={(e) => handleProcessRequest(req, e)}
-                          className="bg-cyan-600 hover:bg-cyan-700 text-white font-bold text-xs px-3.5 py-1.5 rounded-xl transition flex items-center gap-1.5 mx-auto shadow-xs cursor-pointer"
+                          className="bg-cyan-600 hover:bg-cyan-700 text-white font-semibold text-xs px-3.5 py-1.5 rounded-xl transition inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
                         >
                           <CheckCircle size={14} />
                           <span>Approve / Process</span>
@@ -831,8 +976,8 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={7} className="text-center py-10 text-slate-500 font-semibold">
-                      No pending member portal baptism requests found.
+                    <td colSpan={6} className="text-center py-10 text-slate-400 font-medium">
+                      No pending baptism requests found.
                     </td>
                   </tr>
                 )}
@@ -843,68 +988,76 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
       )}
 
       {/* PAGINATION FOOTER */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-300 shadow-xs flex flex-col sm:flex-row items-center justify-between text-xs font-semibold text-slate-600 gap-3 sm:gap-4">
+      <div className="bg-white px-5 py-3.5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row items-center justify-between text-sm font-normal text-slate-600 gap-3">
         <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
           <span>Show</span>
           <select
             value={itemsPerPage}
             onChange={(e) => {
-              setItemsPerPage(e.target.value);
+              setItemsPerPage(Number(e.target.value));
               setCurrentPage(1);
             }}
-            className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-bold focus:outline-none cursor-pointer"
+            className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 font-semibold text-slate-800 text-sm focus:outline-none cursor-pointer"
           >
-            <option value={5}>5 entries</option>
-            <option value={10}>10 entries</option>
-            <option value={20}>20 entries</option>
-            <option value={50}>50 entries</option>
-            <option value="All">All entries</option>
+            <option value={10}>10</option>
+            <option value={25}>25</option>
+            <option value={50}>50</option>
+            <option value={100}>100</option>
           </select>
-          <span>out of <strong className="text-slate-900">{activeRecordsList.length}</strong> records</span>
+          <span>entries</span>
+          <span className="text-slate-400 sm:border-l sm:pl-3 sm:ml-1">
+            Showing {activeTotalCount > 0 ? (currentPage - 1) * itemsPerPage + 1 : 0} to{' '}
+            {Math.min(currentPage * itemsPerPage, activeTotalCount)} of{' '}
+            <strong className="text-slate-900">{activeTotalCount.toLocaleString()}</strong> records
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-1.5">
           <button
-            onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-            disabled={currentPage === 1 || itemsPerPage === 'All'}
-            className="p-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 disabled:opacity-40 transition cursor-pointer"
+            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+            disabled={currentPage === 1}
+            className="p-2 border border-slate-200 rounded-xl hover:bg-slate-100 disabled:opacity-40 transition cursor-pointer"
           >
-            <ChevronLeft size={16} />
+            <ChevronLeft size={18} />
           </button>
 
-          {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-            <button
-              key={page}
-              onClick={() => setCurrentPage(page)}
-              className={`px-3 py-1 rounded-lg font-bold transition cursor-pointer ${
-                currentPage === page
-                  ? 'bg-emerald-600 text-white'
-                  : 'text-slate-700 border border-slate-300 hover:bg-slate-100'
-              }`}
-            >
-              {page}
-            </button>
+          {getVisiblePages().map((page, index, array) => (
+            <React.Fragment key={page}>
+              {index > 0 && page - array[index - 1] > 1 && <span className="px-1.5 text-slate-400">...</span>}
+              <button
+                onClick={() => setCurrentPage(page)}
+                className={`px-3 py-1.5 rounded-xl font-semibold transition cursor-pointer text-sm ${
+                  currentPage === page
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+                }`}
+              >
+                {page}
+              </button>
+            </React.Fragment>
           ))}
 
           <button
-            onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-            disabled={currentPage === totalPages || itemsPerPage === 'All'}
-            className="p-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 disabled:opacity-40 transition cursor-pointer"
+            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+            disabled={currentPage === totalPages}
+            className="p-2 border border-slate-200 rounded-xl hover:bg-slate-100 disabled:opacity-40 transition cursor-pointer"
           >
-            <ChevronRight size={16} />
+            <ChevronRight size={18} />
           </button>
         </div>
       </div>
 
       {/* MODAL: BULK / SINGLE SMS DISPATCH */}
       {isSmsModalOpen && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 font-sans">
           <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
             <div className="bg-slate-900 p-4 sm:p-5 flex items-center justify-between text-white shrink-0">
               <div className="flex items-center gap-3">
                 <MessageSquare size={20} className="text-emerald-400" />
-                <h3 className="font-bold text-sm sm:text-base">
-                  {smsTargetRecords.length === 1 ? 'Send SMS Notification' : `Dispatch SMS to ${smsTargetRecords.length} Recipients`}
+                <h3 className="font-semibold text-base">
+                  {smsTargetRecords.length === 1
+                    ? 'Send SMS Notification'
+                    : `Dispatch SMS to ${smsTargetRecords.length} Recipients`}
                 </h3>
               </div>
               <button onClick={() => setIsSmsModalOpen(false)} className="text-slate-400 hover:text-white p-1 rounded-lg cursor-pointer">
@@ -912,36 +1065,35 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
               </button>
             </div>
 
-            <div className="p-4 sm:p-6 space-y-4 overflow-y-auto">
+            <div className="p-5 sm:p-6 space-y-4 overflow-y-auto text-sm">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Recipients List</label>
+                <label className="block text-xs font-semibold text-slate-600 uppercase mb-2">Recipients List</label>
                 <div className="max-h-28 overflow-y-auto bg-slate-50 border border-slate-200 rounded-xl p-3 divide-y divide-slate-100">
                   {smsTargetRecords.map((r, i) => (
                     <div key={i} className="py-1 flex items-center justify-between text-xs gap-2">
-                      <span className="font-bold text-slate-900 truncate">{r.full_name || r.fullName}</span>
-                      <span className="text-slate-500 font-mono shrink-0">{r.phone}</span>
+                      <span className="font-semibold text-slate-900 truncate">{r.full_name}</span>
+                      <span className="text-slate-500 font-mono shrink-0">{r.phone_number || r.phone}</span>
                     </div>
                   ))}
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Message Body *</label>
+                <label className="block text-xs font-semibold text-slate-600 uppercase mb-2">Message Body *</label>
                 <textarea
                   rows={4}
                   value={smsMessage}
                   onChange={(e) => setSmsMessage(e.target.value)}
-                  className="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:outline-none focus:border-emerald-500"
+                  className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-emerald-600"
                   placeholder="Type message content here..."
                 />
-                <p className="text-[11px] text-slate-400 mt-1">Dispatched directly through the SMS Gateway.</p>
               </div>
 
               <div className="pt-2 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setIsSmsModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-50 transition cursor-pointer"
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50 transition cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -949,9 +1101,9 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
                   type="button"
                   onClick={handleSendSms}
                   disabled={sendingSms || !smsMessage.trim()}
-                  className="flex items-center justify-center gap-2 px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer"
+                  className="flex items-center justify-center gap-2 px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white font-semibold text-sm rounded-xl shadow-xs transition cursor-pointer"
                 >
-                  {sendingSms ? <Loader2 className="animate-spin" size={14} /> : <Send size={14} />}
+                  {sendingSms ? <Loader2 className="animate-spin" size={16} /> : <Send size={16} />}
                   <span>{sendingSms ? 'Dispatching...' : 'Send Message Now'}</span>
                 </button>
               </div>
@@ -960,43 +1112,41 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
         </div>
       )}
 
-      {/* MODAL: CREATE / EDIT BAPTISM RECORD */}
+      {/* MODAL: PROCESS / APPROVE BAPTISM REQUEST */}
       {isModalOpen && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 font-sans">
           <div className="bg-white rounded-2xl max-w-2xl w-full border border-slate-200 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-            
             <div className="bg-slate-900 p-4 sm:p-5 flex items-center justify-between text-white shrink-0">
               <div className="flex items-center gap-3">
                 <Droplets size={20} className="text-emerald-400" />
-                <h3 className="font-bold text-sm sm:text-base">{editingId ? 'Edit / Finalize Baptism Record' : 'Record New Baptism'}</h3>
+                <h3 className="font-semibold text-base">Process / Finalize Baptism Request</h3>
               </div>
-              <button 
-                onClick={() => setIsModalOpen(false)} 
+              <button
+                onClick={() => setIsModalOpen(false)}
                 className="text-slate-400 hover:text-white transition p-1.5 rounded-lg hover:bg-slate-800 cursor-pointer"
               >
                 <X size={20} />
               </button>
             </div>
 
-            <form onSubmit={handleFormSubmit} className="p-4 sm:p-6 space-y-4 text-xs font-semibold overflow-y-auto flex-1">
-              
-              <div className="border-b border-slate-100 pb-2 font-bold text-emerald-700 uppercase tracking-wider">Candidate Details</div>
-
+            <form onSubmit={handleFormSubmit} className="p-5 sm:p-6 space-y-4 text-sm overflow-y-auto flex-1">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-slate-800 font-bold mb-1">Full Name *</label>
-                  <input 
-                    type="text" required value={formData.fullName}
+                  <label className="block text-slate-700 font-semibold mb-1">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.fullName}
                     onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:border-emerald-500"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-emerald-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-800 font-bold mb-1">Gender *</label>
-                  <select 
+                  <label className="block text-slate-700 font-semibold mb-1">Gender *</label>
+                  <select
                     value={formData.gender}
                     onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:border-emerald-500 cursor-pointer"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-emerald-600 cursor-pointer"
                   >
                     <option value="Male">Male</option>
                     <option value="Female">Female</option>
@@ -1004,112 +1154,86 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-slate-800 font-bold mb-1">Phone Number *</label>
-                  <input 
-                    type="text" required value={formData.phone}
-                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    placeholder="+2547..."
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-800 font-bold mb-1">Email Address</label>
-                  <input 
-                    type="email" value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-              </div>
-
-              <div className="border-b border-slate-100 pb-2 pt-2 font-bold text-emerald-700 uppercase tracking-wider">Parents Info</div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-slate-800 font-bold mb-1">Father's Name</label>
-                  <input 
-                    type="text" value={formData.fatherName}
-                    onChange={(e) => setFormData({ ...formData, fatherName: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-800 font-bold mb-1">Father's Phone</label>
-                  <input 
-                    type="text" value={formData.fatherPhone}
-                    onChange={(e) => setFormData({ ...formData, fatherPhone: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-slate-800 font-bold mb-1">Mother's Name</label>
-                  <input 
-                    type="text" value={formData.motherName}
-                    onChange={(e) => setFormData({ ...formData, motherName: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-800 font-bold mb-1">Mother's Phone</label>
-                  <input 
-                    type="text" value={formData.motherPhone}
-                    onChange={(e) => setFormData({ ...formData, motherPhone: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-              </div>
-
-              <div className="border-b border-slate-100 pb-2 pt-2 font-bold text-emerald-700 uppercase tracking-wider">Ceremony & Document Uploads</div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-slate-800 font-bold mb-1">Officiating Pastor *</label>
-                  <input 
-                    type="text" required value={formData.officiatingPastor}
-                    onChange={(e) => setFormData({ ...formData, officiatingPastor: e.target.value })}
-                    placeholder="e.g. Pastor John Doe"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-800 font-bold mb-1">Baptism Date *</label>
-                  <input 
-                    type="date" required value={formData.baptismDate}
-                    onChange={(e) => setFormData({ ...formData, baptismDate: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:border-emerald-500 cursor-pointer"
-                  />
-                </div>
-              </div>
-
-              {/* THREE COLUMN GRID: Venue, CBM Minute Number, and Status Dropdown */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-slate-800 font-bold mb-1">Place of Baptism *</label>
-                  <input 
-                    type="text" required value={formData.placeOfBaptism}
+                  <label className="block text-slate-700 font-semibold mb-1">Date of Birth</label>
+                  <input
+                    type="date"
+                    value={formData.dob}
+                    onChange={(e) => setFormData({ ...formData, dob: e.target.value })}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Phone Number *</label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.phone}
+                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Email</label>
+                  <input
+                    type="email"
+                    value={formData.email}
+                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Officiating Pastor *</label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.officiatingPastor}
+                    onChange={(e) => setFormData({ ...formData, officiatingPastor: e.target.value })}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Baptism Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={formData.baptismDate}
+                    onChange={(e) => setFormData({ ...formData, baptismDate: e.target.value })}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Venue *</label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.placeOfBaptism}
                     onChange={(e) => setFormData({ ...formData, placeOfBaptism: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:border-emerald-500"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-emerald-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-800 font-bold mb-1">CBM Minute No.</label>
-                  <input 
-                    type="text" value={formData.cbmMinuteNo} placeholder="e.g. Min 12/2026"
+                  <label className="block text-slate-700 font-semibold mb-1">CBM Minute No.</label>
+                  <input
+                    type="text"
+                    value={formData.cbmMinuteNo}
                     onChange={(e) => setFormData({ ...formData, cbmMinuteNo: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:border-emerald-500"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono text-slate-800 focus:outline-none focus:border-emerald-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-800 font-bold mb-1">Record Status *</label>
-                  <select 
+                  <label className="block text-slate-700 font-semibold mb-1">Status *</label>
+                  <select
                     value={formData.status}
                     onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm font-bold text-slate-800 focus:outline-none focus:border-emerald-500 cursor-pointer"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:border-emerald-600 cursor-pointer"
                   >
                     <option value="Processing">Processing</option>
                     <option value="Certificate Ready">Certificate Ready</option>
@@ -1119,49 +1243,27 @@ const BaptismsModule = ({ currentUserRole = 'Church Clerk' }) => {
                 </div>
               </div>
 
-              {/* TWO COLUMN GRID: File Uploads */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-                <div>
-                  <label className="block text-slate-800 font-bold mb-1">Baptism Info Form</label>
-                  <input 
-                    type="file" 
-                    onChange={(e) => setFormData({ ...formData, baptismInfoForm: e.target.files[0] })}
-                    className="w-full text-xs text-slate-600 file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:bg-slate-200 file:text-slate-800"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-800 font-bold mb-1">Baptism Card</label>
-                  <input 
-                    type="file" 
-                    onChange={(e) => setFormData({ ...formData, baptismCard: e.target.files[0] })}
-                    className="w-full text-xs text-slate-600 file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:bg-slate-200 file:text-slate-800"
-                  />
-                </div>
-              </div>
-
-              <div className="pt-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 border-t border-slate-100 mt-4">
-                <button 
-                  type="button" 
+              <div className="pt-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 border-t border-slate-200 mt-4">
+                <button
+                  type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-50 transition cursor-pointer"
+                  className="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-medium text-sm hover:bg-slate-50 transition cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button 
-                  type="submit" 
+                <button
+                  type="submit"
                   disabled={submitting}
-                  className="flex items-center justify-center gap-2 px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer disabled:bg-emerald-400"
+                  className="flex items-center justify-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded-xl shadow-xs transition cursor-pointer disabled:bg-emerald-400"
                 >
-                  {submitting && <Loader2 className="animate-spin" size={14} />}
-                  <span>{submitting ? 'Saving...' : editingId ? 'Update Record' : 'Save Record'}</span>
+                  {submitting && <Loader2 className="animate-spin" size={16} />}
+                  <span>{submitting ? 'Saving...' : 'Update Request'}</span>
                 </button>
               </div>
-
             </form>
           </div>
         </div>
       )}
-
     </div>
   );
 };

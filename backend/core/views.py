@@ -1,8 +1,9 @@
 import json
 import logging
 from django.utils import timezone
-from django.db.models import Count, Q
+from django.db.models import Count, Q, F
 from django.db.models.functions import TruncMonth
+
 
 from django.db.models.functions import TruncMonth, Coalesce 
 from .models import MemberRecord, MethodOfEntry
@@ -76,25 +77,152 @@ class StandardResultsSetPagination(PageNumberPagination):
 
 # --- VIEWSETS ---
 
+import re
+
+from django.db.models import Case, When, Value, IntegerField
+
+PASTOR_ALIASES = {
+    "jacob akali": "Pr. Jacob Akali",
+    "jacob akal": "Pr. Jacob Akali",
+    "pr jacob akali": "Pr. Jacob Akali",
+    "pr. jacob akali": "Pr. Jacob Akali",
+    "pr. jacob akal": "Pr. Jacob Akali",
+    "pr. jacob achewa akali": "Pr. Jacob Akali",
+    "pr. jacob akiali": "Pr. Jacob Akali",
+    "prt. jacob akali": "Pr. Jacob Akali",
+    "pr. jacob nyanoti": "Pr. Jacob Akali",
+    "kennedy nyakawa ombati": "Pr. Kennedy Ombati",
+    "pr. kennedy ombati": "Pr. Kennedy Ombati",
+    "polycarp nyang'au manyinsa": "Polycarp Nyang'au Manyinsa",
+    "polycarp nyang`au manyinsa": "Polycarp Nyang'au Manyinsa",
+    "elvis otieno": "Elvis Otieno Onyango",
+    "elvis otieno onyango": "Elvis Otieno Onyango",
+    "elvis otieno anyango": "Elvis Otieno Onyango",
+    "dickson makenzi kateeti": "Pr. Dickson Kateeti",
+    "pr. dickson kateeti": "Pr. Dickson Kateeti",
+    "timothy ondigi guto": "Pr. Timothy Guto",
+    "guto": "Pr. Timothy Guto",
+    "pastor": " ",
+}
+
+def normalize_pastor(name: str) -> str:
+    cleaned = re.sub(r"\s+", " ", (name or "").strip())
+    if not cleaned:
+        return ""
+    low = cleaned.lower().replace("`", "'")
+    if low in PASTOR_ALIASES:
+        return PASTOR_ALIASES[low]
+    stripped = re.sub(r"^(pr\.?|prt\.?|pastor)\s+", "", low).strip()
+    if stripped in PASTOR_ALIASES:
+        return PASTOR_ALIASES[stripped]
+    return cleaned
+
+def normalize_venue(venue: str) -> str:
+    cleaned = re.sub(r"\s+", " ", (venue or "").strip())
+    if not cleaned:
+        return ""
+    low = cleaned.lower()
+    if low.startswith("newlife"):
+        return "Newlife Nairobi"
+    if "remand" in low or "prison" in low or "industrial area" in low:
+        return "Nairobi Remand & Industrial Area Prison"
+    return cleaned
+
 class MemberRecordViewSet(viewsets.ModelViewSet):
-    """Central Membership Roll with ACMS auto-replace import."""
     queryset = MemberRecord.objects.all().order_by('full_name')
     serializer_class = MemberRecordSerializer
     permission_classes = [IsLeadershipReadOnlyOrClerkWrite]
     pagination_class = StandardResultsSetPagination
-    
+
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
-    filterset_fields = ['year_joined', 'joining_method', 'gender', 'transfer_status', 'is_active', 'officiating_pastor']
-    search_fields = ['full_name', 'member_number', 'phone_number', 'email', 'origin_church', 'officiating_pastor']
+    filterset_fields = ['year_joined', 'joining_method', 'gender', 'transfer_status', 'is_active']
+    search_fields = ['full_name', 'member_number', 'phone_number', 'email', 'origin_church', 'officiating_pastor', 'baptism_location']
     ordering_fields = ['full_name', 'year_joined', 'created_at', 'baptism_date']
-    ordering = ['full_name']  # Default A to Z
+    ordering = ['full_name']
 
     def get_queryset(self):
         qs = super().get_queryset()
-        baptised_by = self.request.query_params.get('baptised_by')
-        if baptised_by:
-            qs = qs.filter(officiating_pastor__icontains=baptised_by.strip())
+        baptised_by = (
+            self.request.query_params.get('baptised_by')
+            or self.request.query_params.get('officiating_pastor')
+        )
+        if baptised_by and baptised_by != 'All':
+            term = baptised_by.strip()
+            # Match canonical names and common variants
+            core = re.sub(r"^(pr\.?|prt\.?|pastor)\s+", "", term, flags=re.IGNORECASE).strip()
+            qs = qs.filter(
+                Q(officiating_pastor__iexact=term) |
+                Q(officiating_pastor__icontains=core)
+            )
+
+        venue = self.request.query_params.get('baptism_location')
+        if venue and venue != 'All':
+            v = venue.strip()
+            low = v.lower()
+            if low.startswith('newlife'):
+                qs = qs.filter(baptism_location__istartswith='newlife')
+            elif 'remand' in low or 'prison' in low or 'industrial area' in low:
+                qs = qs.filter(
+                    Q(baptism_location__icontains='remand') |
+                    Q(baptism_location__icontains='prison') |
+                    Q(baptism_location__icontains='industrial area')
+                )
+            else:
+                qs = qs.filter(baptism_location__icontains=v)
+
+        baptism_date = self.request.query_params.get('baptism_date')
+        if baptism_date:
+            qs = qs.filter(baptism_date=baptism_date)
+
+        has_baptism_date = self.request.query_params.get('has_baptism_date')
+        if str(has_baptism_date).lower() == 'true':
+            qs = qs.filter(baptism_date__isnull=False)
+
+        ordering = self.request.query_params.get('ordering', '')
+        if ordering == '-baptism_date' or self.request.query_params.get('joining_method') == 'Baptism':
+            qs = qs.annotate(
+                has_complete_baptism=Case(
+                    When(
+                        Q(baptism_date__isnull=False)
+                        & ~Q(officiating_pastor__isnull=True)
+                        & ~Q(officiating_pastor__exact='')
+                        & ~Q(officiating_pastor__iexact='pastor'),
+                        then=Value(0),
+                    ),
+                    default=Value(1),
+                    output_field=IntegerField(),
+                )
+            ).order_by(
+                'has_complete_baptism',
+                F('baptism_date').desc(nulls_last=True),
+                'full_name',
+            )
+
         return qs
+
+    @action(detail=False, methods=['get'], url_path='baptism-venues')
+    def baptism_venues(self, request):
+        raw = (
+            MemberRecord.objects.filter(joining_method=MethodOfEntry.BAPTISM)
+            .exclude(baptism_location__isnull=True)
+            .exclude(baptism_location__exact='')
+            .values_list('baptism_location', flat=True)
+            .distinct()
+        )
+        venues = sorted({normalize_venue(v) for v in raw if normalize_venue(v)})
+        return Response(venues, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=['get'], url_path='baptism-pastors')
+    def baptism_pastors(self, request):
+        raw = (
+            MemberRecord.objects.filter(joining_method=MethodOfEntry.BAPTISM)
+            .exclude(officiating_pastor__isnull=True)
+            .exclude(officiating_pastor__exact='')
+            .values_list('officiating_pastor', flat=True)
+            .distinct()
+        )
+        pastors = sorted({normalize_pastor(p) for p in raw if normalize_pastor(p)})
+        return Response(pastors, status=status.HTTP_200_OK)
 
     @action(detail=False, methods=['delete'], url_path='clear-all')
     def clear_all(self, request):

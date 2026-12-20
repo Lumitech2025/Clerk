@@ -816,7 +816,7 @@ const ClerkDashboard = () => {
                       <div>
                         <div className="flex items-center gap-2">
                           <h2 className="text-base font-extrabold text-slate-900 tracking-tight">
-                            {movementMode === 'Baptisms' ? 'Baptisms Overview' : 'Transfers Overview'}
+                            {movementMode === 'Baptisms' ? 'Baptisms Overview'  : 'Transfers Overview'}
                           </h2>
                           <span
                             className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
@@ -828,9 +828,7 @@ const ClerkDashboard = () => {
                             {movementYearTotal.toLocaleString()} in {movementYear}
                           </span>
                         </div>
-                        <p className="text-xs font-bold text-slate-500 mt-0.5">
-                          Live Entry Method by Last Move Date ({movementYear})
-                        </p>
+                        
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-auto">
