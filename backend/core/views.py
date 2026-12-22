@@ -413,6 +413,22 @@ class ChildDedicationViewSet(viewsets.ModelViewSet):
                 cleaned.append(digits)
         return cleaned
 
+    @action(
+        detail=False,
+        methods=['get', 'post'],
+        url_path='schedules',
+        permission_classes=[IsClerkOrPastorOrElder],
+    )
+    def schedules(self, request):
+        if request.method == 'GET':
+            qs = self.get_queryset().filter(dedication_date__isnull=False).order_by('dedication_date')
+            serializer = self.get_serializer(qs, many=True)
+            return Response(serializer.data)
+        return Response(
+            {'detail': 'Schedule creation is not configured yet.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
     @action(detail=True, methods=['post'], url_path='send-reminder', permission_classes=[IsClerkOrPastorOrElder])
     def send_reminder(self, request, pk=None):
         dedication = self.get_object()
