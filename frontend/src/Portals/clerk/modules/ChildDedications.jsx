@@ -1,17 +1,17 @@
-import React, { useState, useEffect } from 'react';
-import API from "../../../api/api";
-
-import { 
-  Baby, 
-  Users, 
-  Award, 
-  Clock, 
-  Plus, 
-  Search, 
-  Filter, 
-  Calendar, 
-  Phone, 
-  UserCheck, 
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import * as XLSX from 'xlsx';
+import API from '../../../api/api';
+import {
+  Baby,
+  Users,
+  Award,
+  Clock,
+  Plus,
+  Search,
+  Filter,
+  Calendar,
+  Phone,
+  UserCheck,
   BellRing,
   X,
   ChevronLeft,
@@ -24,111 +24,204 @@ import {
   Trash2,
   Edit3,
   Send,
-  UserPlus
+  UserPlus,
+  UploadCloud,
+  FileSpreadsheet,
+  Download,
+  Printer,
+  CheckCircle2,
+  CheckSquare,
+  Square,
 } from 'lucide-react';
 
-// Reusable KPI Stat Card (2 columns on phone, spacious on larger screens)
-const KpiCard = ({ title, value, icon: Icon, valueColor, iconBg }) => {
-  return (
-    <div className="bg-white p-3.5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-2 min-w-0">
-      <div className="min-w-0">
-        <p className="text-[10px] sm:text-xs font-bold text-slate-500 uppercase tracking-wider leading-tight">
-          {title}
-        </p>
-        <h3 className={`text-xl sm:text-3xl font-extrabold ${valueColor} mt-1.5 sm:mt-2 tracking-tight truncate`}>
-          {value}
-        </h3>
-      </div>
-      <div className={`p-2.5 sm:p-4 rounded-xl shrink-0 ${iconBg}`}>
-        <Icon className="w-4 h-4 sm:w-6 sm:h-6" />
-      </div>
-    </div>
-  );
+// --- HELPERS: EXCEL DATE & ROW PARSING FOR CHILD DEDICATION FORM ---
+const formatExcelDate = (rawVal) => {
+  if (!rawVal) return null;
+
+  let dateObj = null;
+  if (typeof rawVal === 'number') {
+    const parsed = XLSX.SSF.parse_date_code(rawVal);
+    if (parsed && parsed.y > 1910 && parsed.y < 2100) {
+      dateObj = new Date(Date.UTC(parsed.y, parsed.m - 1, parsed.d));
+    }
+  } else {
+    const str = String(rawVal).trim();
+    if (!str || ['nan', 'none', 'n/a', '-'].includes(str.toLowerCase())) return null;
+    const attempt = new Date(str);
+    if (!isNaN(attempt.getTime()) && attempt.getUTCFullYear() > 1910 && attempt.getUTCFullYear() < 2100) {
+      dateObj = attempt;
+    }
+  }
+
+  if (!dateObj || isNaN(dateObj.getTime())) return null;
+  return dateObj.toISOString().split('T')[0];
 };
 
+const normalizeGender = (rawGender) => {
+  const val = String(rawGender || '').trim().toLowerCase();
+  if (val === 'male' || val === 'm' || val === 'boy') return 'Male';
+  if (val === 'female' || val === 'f' || val === 'girl') return 'Female';
+  return null;
+};
+
+const parseDedicationExcelRows = (rawRows) => {
+  return rawRows
+    .map((row) => {
+      const first = String(row["Baby's First Name"] || row['First Name'] || row['child_first_name'] || '').trim();
+      const middle = String(row["Baby's Middle Name"] || row['Middle Name'] || row['child_middle_name'] || '').trim();
+      const last = String(row["Baby's Last Name"] || row['Last Name'] || row['child_last_name'] || '').trim();
+      const combinedName = [first, middle, last].filter(Boolean).join(' ').trim();
+      const childName = String(row['Child Name'] || row['child_name'] || combinedName).trim();
+
+      const fatherName = String(
+        row["Father's/Male Guardian's Full Name"] || row["Father's Name"] || row['father_name'] || ''
+      ).trim();
+      const motherName = String(
+        row["Mother's/Female Guardian's Full Name"] || row["Mother's Name"] || row['mother_name'] || ''
+      ).trim();
+      const phone = String(
+        row["Parent(s)/Guardian's Mobile Phone Number"] || row['Phone'] || row['phone'] || ''
+      ).trim();
+
+      if (!childName && !fatherName && !motherName) return null;
+
+      const dob = formatExcelDate(row["Baby's Date of Birth"] || row['DOB'] || row['dob']);
+      const dedicationDate = formatExcelDate(
+        row['Day Of Dedication'] || row['Dedication Date'] || row['dedication_date']
+      );
+      const officiatingPastor = String(
+        row['Officiating pastor/Elder'] || row['Officiating Pastor'] || row['officiating_pastor'] || ''
+      ).trim();
+
+      return {
+        child_name: childName || 'Unnamed Child',
+        gender: normalizeGender(row['Gender'] || row['gender']),
+        dob,
+        father_name: fatherName || null,
+        mother_name: motherName || null,
+        phone,
+        dedication_date: dedicationDate,
+        officiating_pastor: officiatingPastor || null,
+        status: dedicationDate ? 'Certificate Ready' : 'Processing',
+      };
+    })
+    .filter(Boolean);
+};
+
+// Reusable KPI Stat Card (standardized typography)
+const KpiCard = ({ title, value, icon: Icon, valueColor, iconBg }) => (
+  <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-3 min-w-0">
+    <div className="min-w-0">
+      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider leading-tight">
+        {title}
+      </p>
+      <h3 className={`text-2xl sm:text-3xl font-bold ${valueColor} mt-1.5 tracking-tight tabular-nums truncate`}>
+        {value}
+      </h3>
+    </div>
+    <div className={`p-3 rounded-xl shrink-0 ${iconBg}`}>
+      <Icon className="w-5 h-5 sm:w-6 sm:h-6" />
+    </div>
+  </div>
+);
+
+const DEFAULT_PASTORS = [
+  'Pr. Jacob Akali',
+  'Pr. Kennedy Ombati',
+  'Pr. Dickson Kateeti',
+  'Pastor Gerald Mochoge',
+  'Pastor Elvis Onyango',
+  'Pastor Polycarp',
+];
+
 const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
-  // Navigation Tab State: 'register' or 'schedule'
   const [activeTab, setActiveTab] = useState('register');
 
-  // Asynchronous Data & State Management
+  // Data & async state
   const [dedications, setDedications] = useState([]);
   const [upcomingSchedules, setUpcomingSchedules] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // UI States
+  // Filters
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
-  
+  const [pastorFilter, setPastorFilter] = useState('All');
+  const [genderFilter, setGenderFilter] = useState('All');
+  const [yearFilter, setYearFilter] = useState('All');
+
+  // Multi-select state for bulk reminders
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [isSendingBulk, setIsSendingBulk] = useState(false);
+  const [isExportingAll, setIsExportingAll] = useState(false);
+
   // Modals
   const [isRecordModalOpen, setIsRecordModalOpen] = useState(false);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
+  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
   const [editingSchedule, setEditingSchedule] = useState(null);
-  
+
   const [reminderMessage, setReminderMessage] = useState(null);
 
-  // Pagination State (Register Table)
+  // Excel upload state
+  const [uploadFile, setUploadFile] = useState(null);
+  const [parsedUploadRows, setParsedUploadRows] = useState([]);
+  const [isParsingExcel, setIsParsingExcel] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState({ current: 0, total: 0, status: '' });
+
+  // Pagination (Register Table)
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 5;
+  const [itemsPerPage, setItemsPerPage] = useState(10);
 
-  // Newlife Pastors List
-  const pastorsList = [
-    'Pastor Gerald Mochoge',
-    'Pastor Elvis Onyango',
-    'Pastor Polycarp'
-  ];
-
-  // Form State: Child Dedication Register
+  // Record form state
   const [formData, setFormData] = useState({
     childName: '',
+    gender: 'Male',
     fatherName: '',
     motherName: '',
     dob: '',
     phone: '',
+    email: '',
     dedicationDate: '',
-    officiatingPastor: 'Pastor Gerald Mochoge',
+    officiatingPastor: DEFAULT_PASTORS[0],
     status: 'Processing',
-    residence: '',
-    occupation: '',
-    maritalStatus: 'Married',
-    communionStatus: 'Communing'
   });
 
-  // Form State: Upcoming Dedication Schedule
+  // Schedule form state
   const [scheduleData, setScheduleData] = useState({
     title: '',
     scheduledDate: '',
     scheduledTime: '10:00',
     venue: 'Main Sanctuary',
-    officiatingPastor: 'Pastor Gerald Mochoge',
+    officiatingPastor: DEFAULT_PASTORS[0],
     maxCapacity: '20',
-    notes: ''
+    notes: '',
   });
 
-  // Form State: Quick Schedule Update (Date & Pastor)
   const [scheduleDetailForm, setScheduleDetailForm] = useState({
     scheduledDate: '',
-    officiatingPastor: pastorsList[0]
+    officiatingPastor: DEFAULT_PASTORS[0],
   });
 
-  // 1. Fetch Dedications & Upcoming Schedules from API
-  const fetchAllData = async () => {
+  const getRecordId = (record) => record.id ?? record._id;
+
+  const fetchAllData = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
       const [dedicationsRes, schedulesRes] = await Promise.all([
-        API.get('/child-dedications/').catch(() => ({ data: [] })),
-        API.get('/child-dedications/schedules/').catch(() => ({ data: [] }))
+        API.get('/child-dedications/', { params: { page_size: 1000 } }).catch(() => ({ data: [] })),
+        API.get('/child-dedications/schedules/').catch(() => ({ data: [] })),
       ]);
 
-      const records = Array.isArray(dedicationsRes.data) 
-        ? dedicationsRes.data 
+      const records = Array.isArray(dedicationsRes.data)
+        ? dedicationsRes.data
         : (dedicationsRes.data.results || []);
-      
-      const schedules = Array.isArray(schedulesRes.data) 
-        ? schedulesRes.data 
+
+      const schedules = Array.isArray(schedulesRes.data)
+        ? schedulesRes.data
         : (schedulesRes.data.results || []);
 
       setDedications(records);
@@ -139,26 +232,106 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchAllData();
-  }, []);
+  }, [fetchAllData]);
 
-  const canManageRecords = !currentUserRole || ['Church clerk', 'Church Clerk', 'Pastor', 'Elder'].includes(currentUserRole);
+  const canManageRecords =
+    !currentUserRole ||
+    ['Church clerk', 'Church Clerk', 'Pastor', 'Elder', 'Admin'].includes(currentUserRole);
 
-  // Dynamic KPIs
+  // Dynamic filter options
+  const pastorOptions = useMemo(() => {
+    const set = new Set(DEFAULT_PASTORS);
+    dedications.forEach((d) => {
+      const p = (d.officiating_pastor || d.officiatingPastor || '').trim();
+      if (p) set.add(p);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [dedications]);
+
+  const yearOptions = useMemo(() => {
+    const years = new Set();
+    dedications.forEach((d) => {
+      const dateStr = d.dedication_date || d.dedicationDate || d.dob || '';
+      const yr = String(dateStr).slice(0, 4);
+      if (/^\d{4}$/.test(yr)) years.add(yr);
+    });
+    return Array.from(years).sort((a, b) => b.localeCompare(a));
+  }, [dedications]);
+
+  // KPIs
   const totalDedications = dedications.length;
-  const certsCollected = dedications.filter(d => d.status === 'Certificate Collected').length;
-  const pendingCollection = dedications.filter(d => d.status === 'Pending Collection' || d.status === 'Certificate Ready').length;
+  const certsCollected = dedications.filter((d) => d.status === 'Certificate Collected').length;
+  const pendingCollection = dedications.filter(
+    (d) => d.status === 'Pending Collection' || d.status === 'Certificate Ready'
+  ).length;
   const scheduledDatesCount = upcomingSchedules.length;
 
-  // 2. Handle Status Change via API
+  // Filtered rows
+  const filteredDedications = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return dedications.filter((item) => {
+      const childName = (item.child_name || item.childName || '').toLowerCase();
+      const fatherName = (item.father_name || item.fatherName || '').toLowerCase();
+      const motherName = (item.mother_name || item.motherName || '').toLowerCase();
+      const pastor = (item.officiating_pastor || item.officiatingPastor || '').toLowerCase();
+      const phone = String(item.phone || '').toLowerCase();
+      const dedicationDate = item.dedication_date || item.dedicationDate || item.dob || '';
+
+      const matchesSearch =
+        !q ||
+        childName.includes(q) ||
+        fatherName.includes(q) ||
+        motherName.includes(q) ||
+        pastor.includes(q) ||
+        phone.includes(q);
+
+      const matchesStatus = statusFilter === 'All' || item.status === statusFilter;
+      const matchesPastor =
+        pastorFilter === 'All' ||
+        (item.officiating_pastor || item.officiatingPastor || '') === pastorFilter;
+      const matchesGender = genderFilter === 'All' || (item.gender || '') === genderFilter;
+      const matchesYear = yearFilter === 'All' || String(dedicationDate).startsWith(yearFilter);
+
+      return matchesSearch && matchesStatus && matchesPastor && matchesGender && matchesYear;
+    });
+  }, [dedications, searchTerm, statusFilter, pastorFilter, genderFilter, yearFilter]);
+
+  // Pagination
+  const totalPages = Math.max(1, Math.ceil(filteredDedications.length / itemsPerPage));
+  const startIndex = (currentPage - 1) * itemsPerPage;
+  const currentRecords = filteredDedications.slice(startIndex, startIndex + itemsPerPage);
+
+  // Selection helpers
+  const pageIds = currentRecords.map((r) => getRecordId(r)).filter((id) => id != null);
+  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id));
+
+  const toggleSelectRow = (id) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const toggleSelectAllPage = () => {
+    if (allPageSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !pageIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...pageIds])));
+    }
+  };
+
+  const selectAllFiltered = () => {
+    const ids = filteredDedications.map((r) => getRecordId(r)).filter((id) => id != null);
+    setSelectedIds(ids);
+  };
+
+  // Status update
   const handleStatusChange = async (id, newStatus) => {
     try {
       await API.patch(`/child-dedications/${id}/`, { status: newStatus });
-      setDedications(prev => 
-        prev.map(item => (item.id === id || item._id === id) ? { ...item, status: newStatus } : item)
+      setDedications((prev) =>
+        prev.map((item) => (getRecordId(item) === id ? { ...item, status: newStatus } : item))
       );
     } catch (err) {
       console.error('Status update error:', err);
@@ -166,111 +339,284 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
     }
   };
 
-  // 3. Handle Send Reminder (Single Record)
+  // Single reminder
   const handleSendReminder = async (record) => {
-    const recordId = record.id || record._id;
+    const recordId = getRecordId(record);
+    const childName = record.child_name || record.childName;
     try {
-      await API.post('/notifications/send-reminder/', {
-        dedicationId: recordId,
-        recipientPhone: record.phone,
-        childName: record.childName || record.child_name
-      });
-      const msg = `Reminder sent to ${record.fatherName || record.father_name || 'Parents'} (${record.phone}) for ${record.childName || record.child_name}'s certificate.`;
-      setReminderMessage(msg);
-      setTimeout(() => setReminderMessage(null), 4000);
+      const res = await API.post(`/child-dedications/${recordId}/send-reminder/`);
+      setReminderMessage(
+        res.data?.message || `Reminder sent to ${record.phone} for ${childName}'s certificate.`
+      );
     } catch (err) {
-      const msg = `Reminder notification dispatched to ${record.phone} for ${record.childName || record.child_name}.`;
-      setReminderMessage(msg);
-      setTimeout(() => setReminderMessage(null), 4000);
+      console.error('Reminder error:', err);
+      setReminderMessage(
+        err.response?.data?.error || `Failed to dispatch reminder for ${childName}.`
+      );
     }
+    setTimeout(() => setReminderMessage(null), 5000);
   };
 
-  // Bulk Reminders Trigger for Parents with Certificates Ready
-  const handleBulkReminders = async () => {
-    const pendingList = dedications.filter(d => d.status === 'Pending Collection' || d.status === 'Certificate Ready');
-    if (pendingList.length === 0) {
-      alert("No parents currently pending certificate pickup.");
+  // Bulk reminders for selected entries
+  const handleSendSelectedReminders = async () => {
+    if (selectedIds.length === 0) {
+      alert('Select at least one dedication entry to send reminders.');
       return;
     }
-    if (!window.confirm(`Send pickup reminder SMS to ${pendingList.length} parents?`)) return;
 
+    const targets = dedications.filter((d) => selectedIds.includes(getRecordId(d)));
+    const withPhones = targets.filter((d) => String(d.phone || '').trim().length > 0);
+    if (withPhones.length === 0) {
+      alert('None of the selected entries have a parent phone number.');
+      return;
+    }
+
+    if (!window.confirm(`Send certificate collection reminders to ${withPhones.length} selected entries?`)) {
+      return;
+    }
+
+    setIsSendingBulk(true);
     try {
-      await API.post('/notifications/send-bulk-reminders/', {
-        type: 'child_dedication_certificates',
-        recordIds: pendingList.map(item => item.id || item._id)
+      const res = await API.post('/child-dedications/bulk-send-reminders/', {
+        ids: withPhones.map((d) => getRecordId(d)),
       });
-      setReminderMessage(`Pickup reminders successfully dispatched to ${pendingList.length} parents!`);
-      setTimeout(() => setReminderMessage(null), 5000);
+      const sentCount = res.data?.sent_count ?? withPhones.length;
+      setReminderMessage(`Certificate reminders dispatched for ${sentCount} selected entries.`);
+      setSelectedIds([]);
     } catch (err) {
-      setReminderMessage(`Reminders queued and sent to ${pendingList.length} parents.`);
-      setTimeout(() => setReminderMessage(null), 5000);
+      console.error('Bulk reminder error:', err);
+      alert('Bulk reminder failed: ' + (err.response?.data?.error || err.response?.data?.detail || err.message));
+    } finally {
+      setIsSendingBulk(false);
+      setTimeout(() => setReminderMessage(null), 6000);
     }
   };
 
-  // Open Edit Modal for a Row Item
+  // Excel parsing for "Upload New Data"
+  const handleExcelSelect = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploadFile(file);
+    setIsParsingExcel(true);
+    setUploadProgress({ current: 0, total: 0, status: '' });
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: 'array' });
+      const sheetName = workbook.SheetNames.includes('Form Responses 1')
+        ? 'Form Responses 1'
+        : workbook.SheetNames[0];
+      const rawRows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: '' });
+      setParsedUploadRows(parseDedicationExcelRows(rawRows));
+    } catch (err) {
+      console.error('Excel parse error:', err);
+      alert('Unable to parse spreadsheet. Please choose a valid .xlsx, .xls, or .csv file.');
+      setParsedUploadRows([]);
+    } finally {
+      setIsParsingExcel(false);
+    }
+  };
+
+  const handleConfirmExcelUpload = async () => {
+    if (!parsedUploadRows.length) return;
+
+    setIsSubmitting(true);
+    const total = parsedUploadRows.length;
+    setUploadProgress({ current: 0, total, status: 'Uploading dedication records...' });
+
+    let created = 0;
+    try {
+      for (let i = 0; i < total; i += 1) {
+        await API.post('/child-dedications/', parsedUploadRows[i]);
+        created += 1;
+        if (created % 10 === 0 || created === total) {
+          setUploadProgress({
+            current: created,
+            total,
+            status: `Imported ${created} of ${total} dedication records...`,
+          });
+        }
+      }
+
+      await fetchAllData();
+      setTimeout(() => {
+        setIsUploadModalOpen(false);
+        setUploadFile(null);
+        setParsedUploadRows([]);
+        setUploadProgress({ current: 0, total: 0, status: '' });
+      }, 900);
+    } catch (err) {
+      console.error('Excel upload error:', err);
+      alert(`Upload interrupted at ${created}/${total}: ${err.response?.data?.detail || err.message}`);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Fetch complete dataset for full export
+  const fetchAllDedicationsForExport = async () => {
+    setIsExportingAll(true);
+    try {
+      const res = await API.get('/child-dedications/', { params: { page_size: 10000 } });
+      return Array.isArray(res.data) ? res.data : (res.data.results || dedications);
+    } catch {
+      return dedications;
+    } finally {
+      setIsExportingAll(false);
+    }
+  };
+
+  const handleDownloadFullExcel = async () => {
+    const allRows = await fetchAllDedicationsForExport();
+    if (!allRows.length) {
+      alert('No child dedication records to download.');
+      return;
+    }
+
+    const formatted = allRows.map((r, idx) => ({
+      'S/No.': idx + 1,
+      "Child's Full Name": r.child_name || r.childName || '',
+      Gender: r.gender || '',
+      'Date of Birth': r.dob || '',
+      "Father's Name": r.father_name || r.fatherName || '',
+      "Mother's Name": r.mother_name || r.motherName || '',
+      'Parent Phone(s)': r.phone || '',
+      'Date of Dedication': r.dedication_date || r.dedicationDate || '',
+      'Officiating Pastor': r.officiating_pastor || r.officiatingPastor || '',
+      Status: r.status || '',
+    }));
+
+    const worksheet = XLSX.utils.json_to_sheet(formatted);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Child Dedications');
+    XLSX.writeFile(workbook, `child_dedications_full_${new Date().toISOString().split('T')[0]}.xlsx`);
+  };
+
+  const handleDownloadFullPDF = async () => {
+    const allRows = await fetchAllDedicationsForExport();
+    if (!allRows.length) {
+      alert('No child dedication records to export.');
+      return;
+    }
+
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) return;
+
+    const rowsHtml = allRows
+      .map(
+        (r, i) => `
+          <tr>
+            <td>${i + 1}</td>
+            <td><strong>${r.child_name || r.childName || ''}</strong></td>
+            <td>${r.gender || '—'}</td>
+            <td>${r.dob || '—'}</td>
+            <td>${r.father_name || r.fatherName || '—'}</td>
+            <td>${r.mother_name || r.motherName || '—'}</td>
+            <td>${r.phone || '—'}</td>
+            <td>${r.dedication_date || r.dedicationDate || '—'}</td>
+            <td>${r.officiating_pastor || r.officiatingPastor || '—'}</td>
+            <td>${r.status || ''}</td>
+          </tr>`
+      )
+      .join('');
+
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Child Dedications Full Register</title>
+          <style>
+            body { font-family: Inter, system-ui, -apple-system, sans-serif; padding: 24px; color: #0f172a; }
+            h1 { margin: 0 0 4px; font-size: 18px; color: #047857; }
+            p { margin: 0 0 16px; font-size: 12px; color: #64748b; }
+            table { width: 100%; border-collapse: collapse; font-size: 11px; }
+            th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
+            th { background: #f1f5f9; font-weight: 700; }
+            @page { size: landscape; margin: 10mm; }
+          </style>
+        </head>
+        <body>
+          <h1>CHILD DEDICATION FULL REGISTER</h1>
+          <p>Exported: ${new Date().toLocaleDateString()} | Total Records: ${allRows.length}</p>
+          <table>
+            <thead>
+              <tr>
+                <th>#</th><th>Child Name</th><th>Gender</th><th>DOB</th><th>Father</th>
+                <th>Mother</th><th>Phone(s)</th><th>Dedication Date</th><th>Pastor</th><th>Status</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+          <script>window.onload = function() { window.print(); window.close(); };</script>
+        </body>
+      </html>
+    `);
+    printWindow.document.close();
+  };
+
+  // Record modal handlers
   const handleOpenEditRow = (record) => {
     setEditingRecord(record);
     setFormData({
-      childName: record.childName || record.child_name || '',
-      fatherName: record.fatherName || record.father_name || '',
-      motherName: record.motherName || record.mother_name || '',
+      childName: record.child_name || record.childName || '',
+      gender: record.gender || 'Male',
+      fatherName: record.father_name || record.fatherName || '',
+      motherName: record.mother_name || record.motherName || '',
       dob: record.dob || '',
       phone: record.phone || '',
-      dedicationDate: record.dedicationDate || record.dedication_date || '',
-      officiatingPastor: record.officiatingPastor || record.officiating_pastor || pastorsList[0],
+      email: record.email || '',
+      dedicationDate: record.dedication_date || record.dedicationDate || '',
+      officiatingPastor: record.officiating_pastor || record.officiatingPastor || pastorOptions[0],
       status: record.status || 'Processing',
-      residence: record.residence || '',
-      occupation: record.occupation || '',
-      maritalStatus: record.maritalStatus || record.marital_status || 'Married',
-      communionStatus: record.communionStatus || record.communion_status || 'Communing'
     });
     setIsRecordModalOpen(true);
   };
 
-  // Open Record Modal for Fresh Entry
   const handleOpenCreateRow = () => {
     setEditingRecord(null);
     setFormData({
-      childName: '', fatherName: '', motherName: '', dob: '', phone: '', 
-      dedicationDate: '', officiatingPastor: pastorsList[0], status: 'Processing',
-      residence: '', occupation: '', maritalStatus: 'Married', communionStatus: 'Communing'
+      childName: '',
+      gender: 'Male',
+      fatherName: '',
+      motherName: '',
+      dob: '',
+      phone: '',
+      email: '',
+      dedicationDate: '',
+      officiatingPastor: pastorOptions[0] || DEFAULT_PASTORS[0],
+      status: 'Processing',
     });
     setIsRecordModalOpen(true);
   };
 
-  // 4. Handle Create/Update Dedication Record Submit
   const handleFormSubmit = async (e) => {
     e.preventDefault();
     setIsSubmitting(true);
 
     const payload = {
       child_name: formData.childName,
-      father_name: formData.fatherName,
-      mother_name: formData.motherName,
-      dob: formData.dob,
-      dedication_date: formData.dedicationDate,
-      officiating_pastor: formData.officiatingPastor,
+      gender: formData.gender || null,
+      father_name: formData.fatherName || null,
+      mother_name: formData.motherName || null,
+      dob: formData.dob || null,
+      email: formData.email || null,
+      dedication_date: formData.dedicationDate || null,
+      officiating_pastor: formData.officiatingPastor || null,
       phone: formData.phone,
       status: formData.status || 'Processing',
-      residence: formData.residence,
-      occupation: formData.occupation,
-      marital_status: formData.maritalStatus,
-      communion_status: formData.communionStatus
     };
 
     try {
       if (editingRecord) {
-        const id = editingRecord.id || editingRecord._id;
-        const response = await API.put(`/child-dedications/${id}/`, payload);
-        const updated = response.data;
-        setDedications(prev => prev.map(item => (item.id === id || item._id === id) ? updated : item));
+        const id = getRecordId(editingRecord);
+        const res = await API.put(`/child-dedications/${id}/`, payload);
+        setDedications((prev) => prev.map((item) => (getRecordId(item) === id ? res.data : item)));
       } else {
-        const response = await API.post('/child-dedications/', payload);
-        const savedRecord = response.data;
-        setDedications((prev) => [savedRecord, ...prev]);
+        const res = await API.post('/child-dedications/', payload);
+        setDedications((prev) => [res.data, ...prev]);
         setCurrentPage(1);
       }
-
       setIsRecordModalOpen(false);
       setEditingRecord(null);
     } catch (err) {
@@ -281,11 +627,10 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
     }
   };
 
-  // 5. Handle Schedule Creation Submit
+  // Schedule handlers
   const handleScheduleSubmit = async (e) => {
     e.preventDefault();
     setIsSubmitting(true);
-
     try {
       const payload = {
         title: scheduleData.title || `Child Dedication Service - ${scheduleData.scheduledDate}`,
@@ -294,90 +639,72 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
         venue: scheduleData.venue,
         officiating_pastor: scheduleData.officiatingPastor,
         max_capacity: parseInt(scheduleData.maxCapacity, 10) || 20,
-        notes: scheduleData.notes
+        notes: scheduleData.notes,
       };
-
-      const response = await API.post('/child-dedications/schedules/', payload);
-      setUpcomingSchedules(prev => [response.data, ...prev]);
+      const res = await API.post('/child-dedications/schedules/', payload);
+      setUpcomingSchedules((prev) => [res.data, ...prev]);
       setIsScheduleModalOpen(false);
-
-      setScheduleData({
-        title: '', scheduledDate: '', scheduledTime: '10:00', 
-        venue: 'Main Sanctuary', officiatingPastor: pastorsList[0], maxCapacity: '20', notes: ''
-      });
     } catch (err) {
       console.error('Create schedule error:', err);
-      alert('Failed to save dedication schedule: ' + JSON.stringify(err.response?.data || err.message));
+      alert('Failed to save schedule: ' + JSON.stringify(err.response?.data || err.message));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // Open Schedule Details Edit Modal (Adding/Updating Date & Pastor)
   const handleOpenScheduleDetails = (schedule) => {
     setEditingSchedule(schedule);
     setScheduleDetailForm({
       scheduledDate: schedule.scheduled_date || schedule.scheduledDate || '',
-      officiatingPastor: schedule.officiating_pastor || schedule.officiatingPastor || pastorsList[0]
+      officiatingPastor: schedule.officiating_pastor || schedule.officiatingPastor || pastorOptions[0],
     });
   };
 
-  // Save Scheduled Date & Pastor Details
   const handleSaveScheduleDetails = async (e) => {
     e.preventDefault();
     if (!editingSchedule) return;
     setIsSubmitting(true);
-    const schedId = editingSchedule.id || editingSchedule._id;
-
+    const schedId = getRecordId(editingSchedule);
     try {
-      const payload = {
+      await API.patch(`/child-dedications/schedules/${schedId}/`, {
         scheduled_date: scheduleDetailForm.scheduledDate,
-        officiating_pastor: scheduleDetailForm.officiatingPastor
-      };
-
-      await API.patch(`/child-dedications/schedules/${schedId}/`, payload);
-
-      setUpcomingSchedules(prev => prev.map(item => {
-        if (item.id === schedId || item._id === schedId) {
-          return {
-            ...item,
-            scheduled_date: scheduleDetailForm.scheduledDate,
-            scheduledDate: scheduleDetailForm.scheduledDate,
-            officiating_pastor: scheduleDetailForm.officiatingPastor,
-            officiatingPastor: scheduleDetailForm.officiatingPastor
-          };
-        }
-        return item;
-      }));
-
+        officiating_pastor: scheduleDetailForm.officiatingPastor,
+      });
+      setUpcomingSchedules((prev) =>
+        prev.map((item) =>
+          getRecordId(item) === schedId
+            ? {
+                ...item,
+                scheduled_date: scheduleDetailForm.scheduledDate,
+                officiating_pastor: scheduleDetailForm.officiatingPastor,
+              }
+            : item
+        )
+      );
       setEditingSchedule(null);
     } catch (err) {
-      console.error('Update schedule detail error:', err);
-      alert('Failed to update schedule details: ' + (err.response?.data?.detail || err.message));
+      alert('Failed to update schedule: ' + (err.response?.data?.detail || err.message));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // Delete Schedule Date
   const handleDeleteSchedule = async (id) => {
-    if (!window.confirm('Are you sure you want to remove this scheduled dedication date?')) return;
+    if (!window.confirm('Remove this scheduled dedication date?')) return;
     try {
       await API.delete(`/child-dedications/schedules/${id}/`);
-      setUpcomingSchedules(prev => prev.filter(item => item.id !== id && item._id !== id));
-    } catch (err) {
-      console.error('Delete error:', err);
+      setUpcomingSchedules((prev) => prev.filter((item) => getRecordId(item) !== id));
+    } catch {
       alert('Failed to delete schedule.');
     }
   };
 
-  // Helper to trigger booking from a scheduled card directly
   const handleBookFromSchedule = (schedule) => {
     setEditingRecord(null);
-    setFormData(prev => ({
+    setFormData((prev) => ({
       ...prev,
-      dedicationDate: schedule.scheduled_date || schedule.scheduledDate,
-      officiatingPastor: schedule.officiating_pastor || schedule.officiatingPastor || pastorsList[0]
+      dedicationDate: schedule.scheduled_date || schedule.scheduledDate || '',
+      officiatingPastor: schedule.officiating_pastor || schedule.officiatingPastor || pastorOptions[0],
     }));
     setIsRecordModalOpen(true);
   };
@@ -385,89 +712,103 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
   const getStatusBadge = (status) => {
     switch (status) {
       case 'Certificate Collected':
-        return 'bg-emerald-50 text-emerald-700 border-emerald-200 font-bold';
+        return 'bg-emerald-50 text-emerald-700 border-emerald-200';
       case 'Certificate Ready':
-        return 'bg-blue-50 text-blue-700 border-blue-200 font-bold';
+        return 'bg-blue-50 text-blue-700 border-blue-200';
       case 'Pending Collection':
-        return 'bg-amber-50 text-amber-700 border-amber-200 font-bold';
+        return 'bg-amber-50 text-amber-700 border-amber-200';
       case 'Processing':
-        return 'bg-purple-50 text-purple-700 border-purple-200 font-bold';
+        return 'bg-purple-50 text-purple-700 border-purple-200';
       default:
-        return 'bg-slate-50 text-slate-700 border-slate-200 font-semibold';
+        return 'bg-slate-50 text-slate-700 border-slate-200';
     }
   };
 
-  // Filter Logic
-  const filteredDedications = dedications.filter(item => {
-    const matchesSearch = (item.childName || item.child_name || '').toLowerCase().includes(searchTerm.toLowerCase()) || 
-                          (item.fatherName || item.father_name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          (item.motherName || item.mother_name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          (item.officiatingPastor || item.officiating_pastor || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          (item.phone || '').includes(searchTerm);
-    const matchesStatus = statusFilter === 'All' || item.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
-
-  // Pagination Logic
-  const totalPages = Math.ceil(filteredDedications.length / itemsPerPage) || 1;
-  const startIndex = (currentPage - 1) * itemsPerPage;
-  const currentRecords = filteredDedications.slice(startIndex, startIndex + itemsPerPage);
+  const resetFilters = () => {
+    setSearchTerm('');
+    setStatusFilter('All');
+    setPastorFilter('All');
+    setGenderFilter('All');
+    setYearFilter('All');
+    setCurrentPage(1);
+  };
 
   return (
-    <div className="space-y-4 sm:space-y-6 font-sans text-slate-800 antialiased min-w-0">
-      
+    <div className="space-y-5 font-sans text-sm leading-relaxed text-slate-800 antialiased min-w-0">
       {/* Notification Toast */}
       {reminderMessage && (
-        <div className="bg-emerald-600 text-white px-4 sm:px-5 py-3.5 rounded-xl shadow-md flex items-center justify-between gap-3 text-xs sm:text-sm font-bold">
+        <div className="bg-emerald-600 text-white px-5 py-3.5 rounded-xl shadow-md flex items-center justify-between gap-3 text-sm font-semibold">
           <div className="flex items-center gap-2 min-w-0">
             <BellRing size={18} className="shrink-0" />
             <span className="truncate">{reminderMessage}</span>
           </div>
-          <button onClick={() => setReminderMessage(null)} className="text-emerald-100 hover:text-white shrink-0 cursor-pointer">
+          <button onClick={() => setReminderMessage(null)} className="text-emerald-100 hover:text-white cursor-pointer">
             <X size={18} />
           </button>
         </div>
       )}
 
-      {/* 1. STAT CARDS (2 columns on phone, 4 columns on lg) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
-        <KpiCard 
-          title="Total Dedications" 
-          value={totalDedications} 
-          icon={Baby} 
-          valueColor="text-emerald-600"
-          iconBg="bg-emerald-50 text-emerald-600"
-        />
-        <KpiCard 
-          title="Certificates Collected" 
-          value={certsCollected} 
-          icon={Award} 
-          valueColor="text-indigo-600"
-          iconBg="bg-indigo-50 text-indigo-600"
-        />
-        <KpiCard 
-          title="Pending Collection" 
-          value={pendingCollection} 
-          icon={Clock} 
-          valueColor="text-amber-600"
-          iconBg="bg-amber-50 text-amber-600"
-        />
-        <KpiCard 
-          title="Upcoming Service Dates" 
-          value={scheduledDatesCount} 
-          icon={CalendarCheck} 
-          valueColor="text-purple-600"
-          iconBg="bg-purple-50 text-purple-600"
-        />
+      {/* Header Card (matching MembershipRecords) */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <span className="p-2.5 bg-emerald-50 text-emerald-700 rounded-xl shrink-0">
+            <Baby size={24} />
+          </span>
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+              Child Dedications Registry
+            </h1>
+            <p className="text-xs text-slate-500 font-medium">
+              Dedication records, Excel import, full export, and parent certificate SMS reminders
+            </p>
+          </div>
+        </div>
+
+        {canManageRecords && (
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <button
+              onClick={() => setIsUploadModalOpen(true)}
+              className="flex items-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-sm px-4 py-2.5 rounded-xl border border-slate-300/80 transition cursor-pointer"
+            >
+              <FileSpreadsheet size={18} className="text-emerald-700" />
+              <span>Upload Data</span>
+            </button>
+
+            <button
+              onClick={handleDownloadFullExcel}
+              disabled={isExportingAll}
+              className="flex items-center gap-2 bg-white hover:bg-slate-50 text-slate-800 font-semibold text-sm px-4 py-2.5 rounded-xl border border-slate-300/80 transition cursor-pointer disabled:opacity-50"
+            >
+              {isExportingAll ? <Loader2 size={17} className="animate-spin" /> : <Download size={17} className="text-emerald-700" />}
+              <span>Download All</span>
+            </button>
+
+            <button
+              onClick={handleOpenCreateRow}
+              className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm px-4 py-2.5 rounded-xl shadow-xs transition cursor-pointer"
+            >
+              <Plus size={18} />
+              <span>Record Dedication</span>
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* TABS NAVIGATION */}
+      {/* KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+        <KpiCard title="Total Dedications" value={totalDedications} icon={Baby} valueColor="text-emerald-600" iconBg="bg-emerald-50 text-emerald-600" />
+        <KpiCard title="Certificates Collected" value={certsCollected} icon={Award} valueColor="text-indigo-600" iconBg="bg-indigo-50 text-indigo-600" />
+        <KpiCard title="Pending Collection" value={pendingCollection} icon={Clock} valueColor="text-amber-600" iconBg="bg-amber-50 text-amber-600" />
+        <KpiCard title="Upcoming Service Dates" value={scheduledDatesCount} icon={CalendarCheck} valueColor="text-purple-600" iconBg="bg-purple-50 text-purple-600" />
+      </div>
+
+      {/* Tabs */}
       <div className="flex flex-wrap border-b border-slate-200 gap-1">
         <button
           onClick={() => setActiveTab('register')}
-          className={`flex-1 sm:flex-initial py-2.5 sm:py-3 px-3.5 sm:px-6 text-xs sm:text-sm font-bold border-b-2 transition-colors cursor-pointer text-center ${
+          className={`py-2.5 px-5 text-sm font-semibold border-b-2 transition-colors cursor-pointer ${
             activeTab === 'register'
-              ? 'border-emerald-600 text-emerald-600'
+              ? 'border-emerald-600 text-emerald-700'
               : 'border-transparent text-slate-500 hover:text-slate-700'
           }`}
         >
@@ -475,112 +816,195 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
         </button>
         <button
           onClick={() => setActiveTab('schedule')}
-          className={`flex-1 sm:flex-initial py-2.5 sm:py-3 px-3.5 sm:px-6 text-xs sm:text-sm font-bold border-b-2 transition-colors flex items-center justify-center gap-2 cursor-pointer ${
+          className={`py-2.5 px-5 text-sm font-semibold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
             activeTab === 'schedule'
-              ? 'border-emerald-600 text-emerald-600'
+              ? 'border-emerald-600 text-emerald-700'
               : 'border-transparent text-slate-500 hover:text-slate-700'
           }`}
         >
-          <CalendarCheck size={16} className="shrink-0" />
+          <CalendarCheck size={16} />
           <span>Scheduled Dates</span>
           {upcomingSchedules.length > 0 && (
-            <span className="bg-emerald-100 text-emerald-800 text-xs px-2 py-0.5 rounded-full font-bold">
+            <span className="bg-emerald-100 text-emerald-800 text-xs px-2 py-0.5 rounded-full font-semibold tabular-nums">
               {upcomingSchedules.length}
             </span>
           )}
         </button>
       </div>
 
-      {/* TAB 1: REGISTER VIEW */}
       {activeTab === 'register' && (
         <>
-          {/* SEARCH & FILTERS BAR */}
-          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
-            <div className="relative flex-1 max-w-full md:max-w-md">
-              <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input 
-                type="text"
-                placeholder="Search child, parents, pastor or phone..."
-                value={searchTerm}
-                onChange={(e) => {
-                  setSearchTerm(e.target.value);
-                  setCurrentPage(1);
-                }}
-                className="w-full pl-10 pr-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-base font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-emerald-500 focus:bg-white transition"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full md:w-auto">
-              <div className="flex items-center gap-2 bg-slate-50 px-3.5 py-2.5 sm:py-3 rounded-xl border border-slate-200 w-full sm:w-auto">
-                <Filter size={18} className="text-slate-400 shrink-0" />
-                <select 
-                  value={statusFilter} 
+          {/* Search & Filters */}
+          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="relative lg:col-span-2">
+                <Search size={17} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search child, parents, pastor or phone..."
+                  value={searchTerm}
                   onChange={(e) => {
-                    setStatusFilter(e.target.value);
+                    setSearchTerm(e.target.value);
                     setCurrentPage(1);
                   }}
-                  className="w-full bg-transparent text-xs sm:text-sm font-bold text-slate-700 focus:outline-none cursor-pointer"
+                  className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-emerald-500 focus:bg-white transition"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 bg-slate-50 px-3 py-2.5 rounded-xl border border-slate-200">
+                <UserCheck size={16} className="text-slate-400 shrink-0" />
+                <select
+                  value={pastorFilter}
+                  onChange={(e) => {
+                    setPastorFilter(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="w-full bg-transparent text-sm font-medium text-slate-700 focus:outline-none cursor-pointer"
                 >
-                  <option value="All">All Statuses</option>
-                  <option value="Processing">Processing</option>
-                  <option value="Certificate Ready">Certificate Ready</option>
-                  <option value="Pending Collection">Pending Collection</option>
-                  <option value="Certificate Collected">Certificate Collected</option>
+                  <option value="All">All Pastors</option>
+                  {pastorOptions.map((p) => (
+                    <option key={p} value={p}>{p}</option>
+                  ))}
                 </select>
               </div>
 
-              {canManageRecords && (
-                <>
-                  <button 
-                    onClick={handleBulkReminders}
-                    title="Send certificate pickup reminders to parents"
-                    className="flex-1 sm:flex-initial flex items-center justify-center gap-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer"
+              <div className="flex items-center gap-2 bg-slate-50 px-3 py-2.5 rounded-xl border border-slate-200">
+                <Users size={16} className="text-slate-400 shrink-0" />
+                <select
+                  value={genderFilter}
+                  onChange={(e) => {
+                    setGenderFilter(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="w-full bg-transparent text-sm font-medium text-slate-700 focus:outline-none cursor-pointer"
+                >
+                  <option value="All">All Genders</option>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                </select>
+              </div>
+
+              <div className="flex items-center gap-2 bg-slate-50 px-3 py-2.5 rounded-xl border border-slate-200">
+                <Calendar size={16} className="text-slate-400 shrink-0" />
+                <select
+                  value={yearFilter}
+                  onChange={(e) => {
+                    setYearFilter(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="w-full bg-transparent text-sm font-medium text-slate-700 focus:outline-none cursor-pointer"
+                >
+                  <option value="All">All Years</option>
+                  {yearOptions.map((yr) => (
+                    <option key={yr} value={yr}>{yr}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-2 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+                  <Filter size={15} className="text-slate-400" />
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => {
+                      setStatusFilter(e.target.value);
+                      setCurrentPage(1);
+                    }}
+                    className="bg-transparent text-sm font-medium text-slate-700 focus:outline-none cursor-pointer"
                   >
-                    <Send size={16} />
+                    <option value="All">All Statuses</option>
+                    <option value="Processing">Processing</option>
+                    <option value="Certificate Ready">Certificate Ready</option>
+                    <option value="Pending Collection">Pending Collection</option>
+                    <option value="Certificate Collected">Certificate Collected</option>
+                  </select>
+                </div>
+
+                {(searchTerm || statusFilter !== 'All' || pastorFilter !== 'All' || genderFilter !== 'All' || yearFilter !== 'All') && (
+                  <button
+                    onClick={resetFilters}
+                    className="text-xs font-semibold text-slate-600 hover:text-slate-900 px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Reset Filters
+                  </button>
+                )}
+              </div>
+
+              {canManageRecords && selectedIds.length > 0 && (
+                <div className="flex items-center gap-2 bg-amber-50 border border-amber-300 px-3.5 py-2 rounded-xl">
+                  <span className="text-xs font-bold text-amber-900 tabular-nums">
+                    {selectedIds.length} selected
+                  </span>
+                  <button
+                    onClick={selectAllFiltered}
+                    className="text-xs font-semibold text-amber-800 underline hover:text-amber-950 cursor-pointer"
+                  >
+                    Select all ({filteredDedications.length})
+                  </button>
+                  <button
+                    onClick={handleSendSelectedReminders}
+                    disabled={isSendingBulk}
+                    className="flex items-center gap-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition cursor-pointer disabled:opacity-50"
+                  >
+                    {isSendingBulk ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
                     <span>Send Reminders</span>
                   </button>
-
-                  <button 
-                    onClick={handleOpenCreateRow}
-                    className="w-full sm:w-auto flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 sm:px-6 py-2.5 sm:py-3 rounded-xl text-xs sm:text-base font-bold shadow-xs transition cursor-pointer"
+                  <button
+                    onClick={() => setSelectedIds([])}
+                    className="text-xs font-semibold text-slate-600 hover:text-slate-900 ml-1 cursor-pointer"
                   >
-                    <Plus size={18} />
-                    <span>Record Dedication</span>
+                    Clear
                   </button>
-                </>
+                </div>
               )}
             </div>
           </div>
 
-          {/* DEDICATIONS DATA TABLE */}
+          {/* Data Table */}
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-            <div className="p-4 sm:p-6 border-b border-slate-100 flex items-center justify-between gap-2">
+            <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-base sm:text-lg font-bold text-slate-900">Child Dedication Register</h2>
-                <p className="text-xs text-slate-500 font-medium">Click any row or edit icon to edit record details.</p>
+                <h2 className="text-base font-bold text-slate-900">Child Dedication Register</h2>
+                <p className="text-xs text-slate-500 font-medium">
+                  Select multiple entries to dispatch certificate collection reminders via phone.
+                </p>
               </div>
-              <span className="text-xs font-bold bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg shrink-0">
+              <span className="text-xs font-semibold bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg tabular-nums">
                 {filteredDedications.length} Records
               </span>
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[780px] text-left border-collapse">
+              <table className="w-full min-w-[920px] text-left border-collapse">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-xs font-extrabold uppercase text-slate-600 tracking-wider">
-                    <th className="py-4 px-5">Child Info</th>
-                    <th className="py-4 px-5">Parents & Contact</th>
-                    <th className="py-4 px-5">Officiating Minister</th>
-                    <th className="py-4 px-5">Dedication Date</th>
-                    <th className="py-4 px-5">Status</th>
-                    {canManageRecords && <th className="py-4 px-5 text-right">Actions</th>}
+                  <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold uppercase text-slate-600 tracking-wider">
+                    {canManageRecords && (
+                      <th className="py-3.5 px-4 w-11">
+                        <button
+                          type="button"
+                          onClick={toggleSelectAllPage}
+                          className="text-slate-600 hover:text-emerald-700 cursor-pointer flex items-center"
+                          title="Select all on this page"
+                        >
+                          {allPageSelected ? <CheckSquare size={17} className="text-emerald-600" /> : <Square size={17} />}
+                        </button>
+                      </th>
+                    )}
+                    <th className="py-3.5 px-4">Child Info</th>
+                    <th className="py-3.5 px-4">Parents & Phone</th>
+                    <th className="py-3.5 px-4">Officiating Pastor</th>
+                    <th className="py-3.5 px-4">Dedication Date</th>
+                    <th className="py-3.5 px-4">Status</th>
+                    {canManageRecords && <th className="py-3.5 px-4 text-right">Actions</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 text-sm font-normal">
+                <tbody className="divide-y divide-slate-100 text-sm">
                   {isLoading ? (
                     <tr>
-                      <td colSpan={canManageRecords ? 6 : 5} className="py-12 text-center text-slate-500 font-semibold">
-                        <div className="flex flex-col items-center justify-center gap-2">
+                      <td colSpan={canManageRecords ? 7 : 5} className="py-12 text-center text-slate-500 font-medium">
+                        <div className="flex flex-col items-center gap-2">
                           <Loader2 className="animate-spin text-emerald-600" size={28} />
                           <span>Loading child dedication records...</span>
                         </div>
@@ -588,13 +1012,13 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                     </tr>
                   ) : error ? (
                     <tr>
-                      <td colSpan={canManageRecords ? 6 : 5} className="py-10 text-center text-rose-600 font-semibold">
-                        <div className="flex flex-col items-center justify-center gap-2">
+                      <td colSpan={canManageRecords ? 7 : 5} className="py-10 text-center text-rose-600 font-medium">
+                        <div className="flex flex-col items-center gap-2">
                           <AlertCircle size={28} />
                           <span>{error}</span>
-                          <button 
+                          <button
                             onClick={fetchAllData}
-                            className="mt-2 text-xs bg-slate-100 text-slate-800 hover:bg-slate-200 px-4 py-2 rounded-lg font-bold transition cursor-pointer"
+                            className="mt-1 text-xs bg-slate-100 text-slate-800 hover:bg-slate-200 px-4 py-2 rounded-lg font-semibold cursor-pointer"
                           >
                             Retry
                           </button>
@@ -603,82 +1027,79 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                     </tr>
                   ) : currentRecords.length > 0 ? (
                     currentRecords.map((record) => {
-                      const recordId = record.id || record._id;
-                      const childName = record.childName || record.child_name;
-                      const fatherName = record.fatherName || record.father_name;
-                      const motherName = record.motherName || record.mother_name;
-                      const officiatingPastor = record.officiatingPastor || record.officiating_pastor;
-                      const dedicationDate = record.dedicationDate || record.dedication_date;
+                      const recordId = getRecordId(record);
+                      const isSelected = selectedIds.includes(recordId);
+                      const childName = record.child_name || record.childName;
+                      const fatherName = record.father_name || record.fatherName || '—';
+                      const motherName = record.mother_name || record.motherName || '—';
+                      const pastor = record.officiating_pastor || record.officiatingPastor || '—';
+                      const dedicationDate = record.dedication_date || record.dedicationDate || 'TBD';
 
                       return (
-                        <tr 
-                          key={recordId} 
-                          onClick={() => canManageRecords && handleOpenEditRow(record)}
-                          className="hover:bg-emerald-50/40 cursor-pointer transition"
+                        <tr
+                          key={recordId}
+                          className={`transition ${isSelected ? 'bg-emerald-50/60' : 'hover:bg-slate-50'}`}
                         >
-                          <td className="py-4 px-5">
-                            <div className="font-bold text-slate-900 text-base flex items-center gap-2">
-                              <span>{childName}</span>
-                            </div>
-                            <div className="text-xs font-semibold text-slate-500 mt-0.5">
-                              DOB: {record.dob}
+                          {canManageRecords && (
+                            <td className="py-3.5 px-4" onClick={(e) => e.stopPropagation()}>
+                              <button
+                                type="button"
+                                onClick={() => toggleSelectRow(recordId)}
+                                className="text-slate-600 hover:text-emerald-700 cursor-pointer flex items-center"
+                              >
+                                {isSelected ? (
+                                  <CheckSquare size={17} className="text-emerald-600" />
+                                ) : (
+                                  <Square size={17} />
+                                )}
+                              </button>
+                            </td>
+                          )}
+                          <td className="py-3.5 px-4">
+                            <div className="font-semibold text-slate-900">{childName}</div>
+                            <div className="text-xs text-slate-500 mt-0.5">
+                              {record.gender || '—'} • DOB: {record.dob || '—'}
                             </div>
                           </td>
-
-                          <td className="py-4 px-5">
-                            <div className="flex items-center gap-1.5 text-slate-800 font-semibold text-sm">
-                              <Heart size={14} className="text-rose-500 shrink-0" />
+                          <td className="py-3.5 px-4">
+                            <div className="flex items-center gap-1.5 text-slate-800 font-medium text-xs sm:text-sm">
+                              <Heart size={13} className="text-rose-500 shrink-0" />
                               <span>F: {fatherName} | M: {motherName}</span>
                             </div>
-                            <div className="flex items-center gap-2 text-slate-500 text-xs font-semibold mt-1">
-                              <Phone size={14} className="text-slate-400" /> {record.phone}
+                            <div className="flex items-center gap-1.5 text-slate-500 text-xs mt-1 font-mono">
+                              <Phone size={13} className="text-slate-400 shrink-0" />
+                              <span>{record.phone || 'No phone'}</span>
                             </div>
                           </td>
-
-                          <td className="py-4 px-5">
-                            <div className="flex items-center gap-2 font-bold text-slate-800 text-sm">
-                              <UserCheck size={16} className="text-emerald-600 shrink-0" /> {officiatingPastor}
-                            </div>
-                          </td>
-
-                          <td className="py-4 px-5">
-                            <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm">
-                              <Calendar size={14} className="text-slate-400 shrink-0" /> {dedicationDate}
-                            </div>
-                          </td>
-
-                          <td className="py-4 px-5">
-                            <span className={`inline-flex items-center px-3.5 py-1 rounded-full text-xs border ${getStatusBadge(record.status)}`}>
+                          <td className="py-3.5 px-4 font-medium text-slate-800">{pastor}</td>
+                          <td className="py-3.5 px-4 text-slate-700 tabular-nums">{dedicationDate}</td>
+                          <td className="py-3.5 px-4">
+                            <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold border ${getStatusBadge(record.status)}`}>
                               {record.status}
                             </span>
                           </td>
-
                           {canManageRecords && (
-                            <td className="py-4 px-5 text-right" onClick={(e) => e.stopPropagation()}>
+                            <td className="py-3.5 px-4 text-right">
                               <div className="flex items-center justify-end gap-2">
-                                {(record.status === 'Pending Collection' || record.status === 'Certificate Ready') && (
-                                  <button
-                                    onClick={() => handleSendReminder(record)}
-                                    title="Send Reminder SMS to Parents"
-                                    className="flex items-center gap-1 text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-300 py-1.5 px-2.5 rounded-lg transition cursor-pointer"
-                                  >
-                                    <BellRing size={14} />
-                                    <span>Reminder</span>
-                                  </button>
-                                )}
-
+                                <button
+                                  onClick={() => handleSendReminder(record)}
+                                  title="Send certificate collection reminder"
+                                  className="flex items-center gap-1 text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 py-1.5 px-2.5 rounded-lg transition cursor-pointer"
+                                >
+                                  <BellRing size={13} />
+                                  <span>Remind</span>
+                                </button>
                                 <button
                                   onClick={() => handleOpenEditRow(record)}
-                                  title="Edit Entry"
+                                  title="Edit entry"
                                   className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 transition cursor-pointer"
                                 >
                                   <Edit3 size={15} />
                                 </button>
-
                                 <select
                                   value={record.status}
                                   onChange={(e) => handleStatusChange(recordId, e.target.value)}
-                                  className="text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 py-2 px-3 rounded-lg border border-slate-300 focus:outline-none cursor-pointer"
+                                  className="text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 py-1.5 px-2.5 rounded-lg border border-slate-300 focus:outline-none cursor-pointer"
                                 >
                                   <option value="Processing">Processing</option>
                                   <option value="Certificate Ready">Certificate Ready</option>
@@ -693,8 +1114,8 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                     })
                   ) : (
                     <tr>
-                      <td colSpan={canManageRecords ? 6 : 5} className="text-center py-10 text-slate-500 font-semibold text-base">
-                        No child dedication records found.
+                      <td colSpan={canManageRecords ? 7 : 5} className="py-10 text-center text-slate-400 font-medium">
+                        No child dedication records match the selected filters.
                       </td>
                     </tr>
                   )}
@@ -702,42 +1123,64 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
               </table>
             </div>
 
-            {/* PAGINATION FOOTER */}
+            {/* Pagination & Full Export Footer */}
             {!isLoading && !error && (
-              <div className="p-4 sm:p-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between text-xs sm:text-sm font-semibold text-slate-600 gap-3">
-                <div className="text-center sm:text-left">
-                  Showing <span className="font-extrabold text-slate-900">{filteredDedications.length > 0 ? startIndex + 1 : 0}</span> to <span className="font-extrabold text-slate-900">{Math.min(startIndex + itemsPerPage, filteredDedications.length)}</span> of <span className="font-extrabold text-slate-900">{filteredDedications.length}</span> entries
+              <div className="p-4 sm:p-5 border-t border-slate-100 flex flex-col lg:flex-row items-center justify-between gap-4 text-sm text-slate-600">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>Show</span>
+                  <select
+                    value={itemsPerPage}
+                    onChange={(e) => {
+                      setItemsPerPage(Number(e.target.value));
+                      setCurrentPage(1);
+                    }}
+                    className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 font-semibold text-slate-800"
+                  >
+                    <option value={10}>10</option>
+                    <option value={25}>25</option>
+                    <option value={50}>50</option>
+                    <option value={100}>100</option>
+                  </select>
+                  <span className="tabular-nums">
+                    Showing {filteredDedications.length ? startIndex + 1 : 0} to{' '}
+                    {Math.min(startIndex + itemsPerPage, filteredDedications.length)} of {filteredDedications.length}
+                  </span>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                <div className="flex items-center gap-1.5">
                   <button
-                    onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                     disabled={currentPage === 1}
-                    className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 transition cursor-pointer"
+                    className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
                   >
                     <ChevronLeft size={16} />
                   </button>
-
-                  {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                    <button
-                      key={page}
-                      onClick={() => setCurrentPage(page)}
-                      className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer ${
-                        currentPage === page
-                          ? 'bg-emerald-600 text-white'
-                          : 'text-slate-700 border border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      {page}
-                    </button>
-                  ))}
-
+                  <span className="px-3 py-1.5 text-xs font-semibold text-slate-700 tabular-nums">
+                    Page {currentPage} of {totalPages}
+                  </span>
                   <button
-                    onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                     disabled={currentPage === totalPages}
-                    className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 transition cursor-pointer"
+                    className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
                   >
                     <ChevronRight size={16} />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={handleDownloadFullExcel}
+                    disabled={isExportingAll}
+                    className="flex items-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer disabled:opacity-50"
+                  >
+                    <Download size={14} /> Download All (.xlsx)
+                  </button>
+                  <button
+                    onClick={handleDownloadFullPDF}
+                    disabled={isExportingAll}
+                    className="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-950 text-white text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer disabled:opacity-50"
+                  >
+                    <Printer size={14} /> Print / PDF
                   </button>
                 </div>
               </div>
@@ -746,18 +1189,18 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
         </>
       )}
 
-      {/* TAB 2: UPCOMING SCHEDULED DEDICATIONS VIEW */}
+      {/* TAB 2: SCHEDULED DEDICATIONS */}
       {activeTab === 'schedule' && (
-        <div className="space-y-4 sm:space-y-6">
-          <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-5">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h2 className="text-base sm:text-lg font-bold text-slate-900">Scheduled Child Dedication Services</h2>
-              <p className="text-xs text-slate-500 font-medium mt-0.5">Set upcoming dedication dates for church announcements and member bookings.</p>
+              <h2 className="text-base font-bold text-slate-900">Scheduled Child Dedication Services</h2>
+              <p className="text-xs text-slate-500 font-medium">Set upcoming dedication dates for announcements and registrations.</p>
             </div>
             {canManageRecords && (
-              <button 
+              <button
                 onClick={() => setIsScheduleModalOpen(true)}
-                className="w-full sm:w-auto flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer"
+                className="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl text-sm font-semibold cursor-pointer"
               >
                 <Plus size={18} />
                 <span>Set New Dedication Date</span>
@@ -765,269 +1208,293 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
             )}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {upcomingSchedules.length > 0 ? (
               upcomingSchedules.map((schedule) => {
-                const schedId = schedule.id || schedule._id;
+                const schedId = getRecordId(schedule);
                 return (
-                  <div key={schedId} className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs hover:border-emerald-300 transition relative flex flex-col justify-between">
+                  <div key={schedId} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
                     <div>
-                      <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4 gap-2">
-                        <span className="text-xs font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 px-3 py-1 rounded-full border border-emerald-200">
+                      <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-3">
+                        <span className="text-xs font-semibold bg-emerald-50 text-emerald-700 px-3 py-1 rounded-full border border-emerald-200">
                           Upcoming Service
                         </span>
                         {canManageRecords && (
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => handleOpenScheduleDetails(schedule)}
-                              className="text-slate-500 hover:text-emerald-600 p-1 transition cursor-pointer"
-                              title="Set/Edit Date & Officiating Pastor"
-                            >
-                              <Edit3 size={16} />
+                          <div className="flex items-center gap-1.5">
+                            <button onClick={() => handleOpenScheduleDetails(schedule)} className="text-slate-500 hover:text-emerald-600 p-1 cursor-pointer">
+                              <Edit3 size={15} />
                             </button>
-                            <button 
-                              onClick={() => handleDeleteSchedule(schedId)}
-                              className="text-slate-400 hover:text-rose-600 p-1 transition cursor-pointer"
-                              title="Delete Schedule"
-                            >
-                              <Trash2 size={16} />
+                            <button onClick={() => handleDeleteSchedule(schedId)} className="text-slate-400 hover:text-rose-600 p-1 cursor-pointer">
+                              <Trash2 size={15} />
                             </button>
                           </div>
                         )}
                       </div>
-
-                      <h3 className="font-extrabold text-slate-900 text-base sm:text-lg mb-2">{schedule.title}</h3>
-                      
-                      <div className="space-y-2 text-xs sm:text-sm text-slate-600 font-medium">
+                      <h3 className="font-bold text-slate-900 text-base mb-2">{schedule.title}</h3>
+                      <div className="space-y-1.5 text-xs sm:text-sm text-slate-600">
                         <div className="flex items-center gap-2">
-                          <Calendar size={16} className="text-emerald-600 shrink-0" />
-                          <span>{schedule.scheduled_date || schedule.scheduledDate || 'Date Not Set'} ({schedule.scheduled_time || schedule.scheduledTime || '10:00 AM'})</span>
+                          <Calendar size={15} className="text-emerald-600" />
+                          <span>{schedule.scheduled_date || 'TBD'} ({schedule.scheduled_time || '10:00'})</span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <MapPin size={16} className="text-slate-400 shrink-0" />
-                          <span>Venue: {schedule.venue || 'Main Sanctuary'}</span>
+                          <MapPin size={15} className="text-slate-400" />
+                          <span>{schedule.venue || 'Main Sanctuary'}</span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <UserCheck size={16} className="text-slate-400 shrink-0" />
-                          <span>Officiating: {schedule.officiating_pastor || schedule.officiatingPastor || 'Pastor Gerald Mochoge'}</span>
+                          <UserCheck size={15} className="text-slate-400" />
+                          <span>{schedule.officiating_pastor || 'TBD'}</span>
                         </div>
-                        {schedule.max_capacity && (
-                          <div className="flex items-center gap-2 text-xs text-slate-500 pt-1">
-                            <Users size={14} className="text-slate-400 shrink-0" />
-                            <span>Capacity Limit: {schedule.max_capacity} children</span>
-                          </div>
-                        )}
                       </div>
-
-                      {schedule.notes && (
-                        <p className="mt-4 text-xs text-slate-500 bg-slate-50 p-3 rounded-xl border border-slate-100 italic">
-                          "{schedule.notes}"
-                        </p>
-                      )}
                     </div>
-
-                    <div className="mt-5 pt-4 border-t border-slate-100 flex flex-col gap-2">
-                      {canManageRecords && (
-                        <button
-                          onClick={() => handleOpenScheduleDetails(schedule)}
-                          className="w-full flex items-center justify-center gap-1.5 text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 py-2 px-3 rounded-lg transition cursor-pointer"
-                        >
-                          <Calendar size={14} />
-                          <span>Add Date & Officiating Pastor</span>
-                        </button>
-                      )}
-
-                      <div className="flex items-center justify-between pt-1">
-                        <span className="text-xs font-bold text-slate-500">Open for Registration</span>
-                        <button
-                          onClick={() => handleBookFromSchedule(schedule)}
-                          className="flex items-center gap-1.5 text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-300 py-1.5 px-3 rounded-lg transition cursor-pointer"
-                        >
-                          <Plus size={14} />
-                          <span>Book Child</span>
-                        </button>
-                      </div>
+                    <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
+                      <span className="text-xs text-slate-500 font-medium">Capacity: {schedule.max_capacity || 20}</span>
+                      <button
+                        onClick={() => handleBookFromSchedule(schedule)}
+                        className="text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-300 py-1.5 px-3 rounded-lg cursor-pointer"
+                      >
+                        Book Child
+                      </button>
                     </div>
                   </div>
                 );
               })
             ) : (
               <div className="col-span-full bg-white p-10 rounded-2xl border border-slate-200 text-center text-slate-500">
-                <CalendarCheck size={36} className="mx-auto text-slate-300 mb-2" />
-                <p className="font-bold text-slate-700">No Upcoming Dedication Dates Scheduled</p>
-                <p className="text-xs mt-1">Click "Set New Dedication Date" to announce upcoming dedication services.</p>
+                <CalendarCheck size={34} className="mx-auto text-slate-300 mb-2" />
+                <p className="font-semibold text-slate-700">No Upcoming Dedication Dates Scheduled</p>
               </div>
             )}
           </div>
         </div>
       )}
 
-      {/* MODAL 1: RECORD/EDIT CHILD DEDICATION */}
-      {isRecordModalOpen && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-2xl w-full border border-slate-200 shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col">
-            <div className="bg-slate-900 p-4 sm:p-6 flex items-center justify-between text-white shrink-0">
-              <div className="flex items-center gap-3">
-                <Baby size={22} className="text-emerald-400" />
-                <h3 className="font-bold text-base sm:text-lg">
-                  {editingRecord ? 'Edit Child Dedication Record' : 'Record Child Dedication'}
-                </h3>
+      {/* MODAL: UPLOAD EXCEL DATA */}
+      {isUploadModalOpen && (
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-3xl w-full border border-slate-200 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="bg-slate-900 p-5 flex items-center justify-between text-white">
+              <div className="flex items-center gap-2.5">
+                <FileSpreadsheet className="text-emerald-400" size={22} />
+                <div>
+                  <h3 className="font-bold text-base">Upload Child Dedication Data</h3>
+                  <p className="text-xs text-slate-400">Matches Child Dedication Form columns (.xlsx, .xls, .csv)</p>
+                </div>
               </div>
-              <button 
-                onClick={() => { setIsRecordModalOpen(false); setEditingRecord(null); }} 
-                className="text-slate-400 hover:text-white transition cursor-pointer p-1.5 rounded-lg hover:bg-slate-800"
-              >
+              <button onClick={() => !isSubmitting && setIsUploadModalOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">
                 <X size={20} />
               </button>
             </div>
 
-            <form onSubmit={handleFormSubmit} className="p-4 sm:p-6 space-y-4 text-sm font-semibold overflow-y-auto flex-1">
-              <div>
-                <label className="block text-slate-800 font-bold mb-1.5">Child's Full Name *</label>
-                <input 
-                  type="text" 
-                  required
-                  value={formData.childName}
-                  onChange={(e) => setFormData({ ...formData, childName: e.target.value })}
-                  placeholder="e.g. Ethan Kipchumba Mwangi"
-                  className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+            <div className="p-6 space-y-4 overflow-y-auto flex-1">
+              <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 hover:border-emerald-500 bg-slate-50 rounded-2xl p-6 cursor-pointer text-center">
+                <UploadCloud size={30} className="text-emerald-600 mb-2" />
+                <span className="font-semibold text-slate-900 text-sm">
+                  {uploadFile ? uploadFile.name : 'Click to select Child Dedication Excel/CSV file'}
+                </span>
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  onChange={handleExcelSelect}
+                  disabled={isSubmitting}
+                  className="hidden"
                 />
+              </label>
+
+              {isParsingExcel && (
+                <div className="flex items-center justify-center gap-2 py-4 text-emerald-700 font-semibold">
+                  <Loader2 className="animate-spin" size={18} /> Parsing rows...
+                </div>
+              )}
+
+              {!isParsingExcel && parsedUploadRows.length > 0 && (
+                <div className="space-y-3">
+                  <div className="text-xs font-semibold text-slate-600">
+                    Preview ({Math.min(5, parsedUploadRows.length)} of {parsedUploadRows.length} records)
+                  </div>
+                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-100 text-slate-700 font-bold">
+                        <tr>
+                          <th className="p-2.5">Child Name</th>
+                          <th className="p-2.5">Gender</th>
+                          <th className="p-2.5">DOB</th>
+                          <th className="p-2.5">Phone(s)</th>
+                          <th className="p-2.5">Dedication Date</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {parsedUploadRows.slice(0, 5).map((r, idx) => (
+                          <tr key={idx}>
+                            <td className="p-2.5 font-semibold">{r.child_name}</td>
+                            <td className="p-2.5">{r.gender || '—'}</td>
+                            <td className="p-2.5">{r.dob || '—'}</td>
+                            <td className="p-2.5 font-mono">{r.phone || '—'}</td>
+                            <td className="p-2.5">{r.dedication_date || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {uploadProgress.total > 0 && (
+                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold text-emerald-900">
+                    <span className="flex items-center gap-1.5">
+                      <CheckCircle2 size={15} className="text-emerald-600" />
+                      {uploadProgress.status}
+                    </span>
+                    <span className="tabular-nums">
+                      {Math.round((uploadProgress.current / uploadProgress.total) * 100)}%
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-emerald-200 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-600 transition-all"
+                      style={{ width: `${(uploadProgress.current / uploadProgress.total) * 100}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => setIsUploadModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSubmitting || parsedUploadRows.length === 0}
+                onClick={handleConfirmExcelUpload}
+                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold text-sm rounded-xl flex items-center gap-2 cursor-pointer"
+              >
+                {isSubmitting && <Loader2 className="animate-spin" size={15} />}
+                <span>Import {parsedUploadRows.length || ''} Records</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CREATE / EDIT DEDICATION */}
+      {isRecordModalOpen && (
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full border border-slate-200 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="bg-slate-900 p-5 flex items-center justify-between text-white">
+              <h3 className="font-bold text-base flex items-center gap-2">
+                <Baby size={20} className="text-emerald-400" />
+                {editingRecord ? 'Edit Child Dedication Record' : 'Record Child Dedication'}
+              </h3>
+              <button onClick={() => setIsRecordModalOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleFormSubmit} className="p-6 space-y-4 text-sm overflow-y-auto flex-1">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="block text-slate-800 font-semibold mb-1">Child's Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.childName}
+                    onChange={(e) => setFormData({ ...formData, childName: e.target.value })}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-800 font-semibold mb-1">Gender</label>
+                  <select
+                    value={formData.gender}
+                    onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                  >
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                  </select>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-slate-800 font-bold mb-1.5">Father's Name *</label>
-                  <input 
-                    type="text" 
-                    required
+                  <label className="block text-slate-800 font-semibold mb-1">Father's Name</label>
+                  <input
+                    type="text"
                     value={formData.fatherName}
                     onChange={(e) => setFormData({ ...formData, fatherName: e.target.value })}
-                    placeholder="Father's full name"
-                    className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-800 font-bold mb-1.5">Mother's Name *</label>
-                  <input 
-                    type="text" 
-                    required
+                  <label className="block text-slate-800 font-semibold mb-1">Mother's Name</label>
+                  <input
+                    type="text"
                     value={formData.motherName}
                     onChange={(e) => setFormData({ ...formData, motherName: e.target.value })}
-                    placeholder="Mother's full name"
-                    className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-slate-800 font-bold mb-1.5">Date of Birth *</label>
-                  <input 
-                    type="date" 
-                    required
+                  <label className="block text-slate-800 font-semibold mb-1">Date of Birth</label>
+                  <input
+                    type="date"
                     value={formData.dob}
                     onChange={(e) => setFormData({ ...formData, dob: e.target.value })}
-                    className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-800 font-bold mb-1.5">Date of Dedication *</label>
-                  <input 
-                    type="date" 
-                    required
+                  <label className="block text-slate-800 font-semibold mb-1">Date of Dedication</label>
+                  <input
+                    type="date"
                     value={formData.dedicationDate}
                     onChange={(e) => setFormData({ ...formData, dedicationDate: e.target.value })}
-                    className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-slate-800 font-bold mb-1.5">Officiating Pastor *</label>
-                  <select 
+                  <label className="block text-slate-800 font-semibold mb-1">Officiating Pastor</label>
+                  <select
                     value={formData.officiatingPastor}
                     onChange={(e) => setFormData({ ...formData, officiatingPastor: e.target.value })}
-                    className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none cursor-pointer"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                   >
-                    {pastorsList.map((pastor) => (
-                      <option key={pastor} value={pastor}>{pastor}</option>
+                    {pastorOptions.map((p) => (
+                      <option key={p} value={p}>{p}</option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-slate-800 font-bold mb-1.5">Parent Contact Phone *</label>
-                  <input 
-                    type="text" 
+                  <label className="block text-slate-800 font-semibold mb-1">Parent Phone(s) *</label>
+                  <input
+                    type="text"
                     required
                     value={formData.phone}
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                     placeholder="+254 7..."
-                    className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                   />
                 </div>
               </div>
 
-              {/* PARENT BACKGROUND CONTEXT (OPTIONAL) */}
-              <div className="border-t border-slate-100 pt-3 mt-3">
-                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Parent Background Info (Optional)</p>
-                
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-slate-800 font-bold mb-1.5">Residence / Location</label>
-                    <input 
-                      type="text" 
-                      value={formData.residence}
-                      onChange={(e) => setFormData({ ...formData, residence: e.target.value })}
-                      placeholder="e.g. Ruiru / Kahawa Sukari"
-                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-slate-800 font-bold mb-1.5">Occupation</label>
-                    <input 
-                      type="text" 
-                      value={formData.occupation}
-                      onChange={(e) => setFormData({ ...formData, occupation: e.target.value })}
-                      placeholder="e.g. Civil Engineer"
-                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-3">
-                  <div>
-                    <label className="block text-slate-800 font-bold mb-1.5">Marital Status</label>
-                    <select 
-                      value={formData.maritalStatus}
-                      onChange={(e) => setFormData({ ...formData, maritalStatus: e.target.value })}
-                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none cursor-pointer"
-                    >
-                      <option value="Married">Married</option>
-                      <option value="Single">Single</option>
-                      <option value="Widowed">Widowed</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-slate-800 font-bold mb-1.5">Communion Status</label>
-                    <select 
-                      value={formData.communionStatus}
-                      onChange={(e) => setFormData({ ...formData, communionStatus: e.target.value })}
-                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none cursor-pointer"
-                    >
-                      <option value="Communing">Communing Member</option>
-                      <option value="Non-Communing">Non-Communing Member</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
               <div>
-                <label className="block text-slate-800 font-bold mb-1.5">Status</label>
-                <select 
+                <label className="block text-slate-800 font-semibold mb-1">Status</label>
+                <select
                   value={formData.status}
                   onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                  className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none cursor-pointer"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                 >
                   <option value="Processing">Processing</option>
                   <option value="Certificate Ready">Certificate Ready</option>
@@ -1036,21 +1503,21 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
                 </select>
               </div>
 
-              <div className="pt-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 border-t border-slate-100 mt-4">
-                <button 
-                  type="button" 
-                  onClick={() => { setIsRecordModalOpen(false); setEditingRecord(null); }}
-                  className="px-5 py-2.5 sm:py-3 rounded-xl border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 transition cursor-pointer"
+              <div className="pt-3 flex items-center justify-end gap-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsRecordModalOpen(false)}
+                  className="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button 
-                  type="submit" 
+                <button
+                  type="submit"
                   disabled={isSubmitting}
-                  className="px-6 py-2.5 sm:py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl shadow-xs transition flex items-center justify-center gap-2 cursor-pointer"
+                  className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl flex items-center gap-2 cursor-pointer"
                 >
-                  {isSubmitting && <Loader2 size={16} className="animate-spin" />}
-                  <span>{isSubmitting ? 'Saving...' : editingRecord ? 'Update Record' : 'Save Record'}</span>
+                  {isSubmitting && <Loader2 size={15} className="animate-spin" />}
+                  <span>{editingRecord ? 'Update Record' : 'Save Record'}</span>
                 </button>
               </div>
             </form>
@@ -1058,119 +1525,68 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
         </div>
       )}
 
-      {/* MODAL 2: SET NEW UPCOMING DEDICATION SERVICE */}
+      {/* MODAL: SCHEDULE NEW DEDICATION DATE */}
       {isScheduleModalOpen && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col">
-            <div className="bg-slate-900 p-4 sm:p-6 flex items-center justify-between text-white shrink-0">
-              <div className="flex items-center gap-3">
-                <CalendarCheck size={22} className="text-emerald-400" />
-                <h3 className="font-bold text-base sm:text-lg">Schedule Upcoming Dedication Date</h3>
-              </div>
-              <button 
-                onClick={() => setIsScheduleModalOpen(false)} 
-                className="text-slate-400 hover:text-white transition cursor-pointer p-1.5 rounded-lg hover:bg-slate-800"
-              >
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="bg-slate-900 p-5 flex items-center justify-between text-white">
+              <h3 className="font-bold text-base flex items-center gap-2">
+                <CalendarCheck size={20} className="text-emerald-400" />
+                Schedule Upcoming Dedication Date
+              </h3>
+              <button onClick={() => setIsScheduleModalOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">
                 <X size={20} />
               </button>
             </div>
-
-            <form onSubmit={handleScheduleSubmit} className="p-4 sm:p-6 space-y-4 text-sm font-semibold overflow-y-auto flex-1">
+            <form onSubmit={handleScheduleSubmit} className="p-6 space-y-4 text-sm">
               <div>
-                <label className="block text-slate-800 font-bold mb-1.5">Service Title / Description</label>
-                <input 
-                  type="text" 
+                <label className="block text-slate-800 font-semibold mb-1">Title</label>
+                <input
+                  type="text"
                   value={scheduleData.title}
                   onChange={(e) => setScheduleData({ ...scheduleData, title: e.target.value })}
-                  placeholder="e.g. Q4 Child Dedication Service"
-                  className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                 />
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-slate-800 font-bold mb-1.5">Dedication Date *</label>
-                  <input 
-                    type="date" 
+                  <label className="block text-slate-800 font-semibold mb-1">Date *</label>
+                  <input
+                    type="date"
                     required
                     value={scheduleData.scheduledDate}
                     onChange={(e) => setScheduleData({ ...scheduleData, scheduledDate: e.target.value })}
-                    className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-800 font-bold mb-1.5">Time</label>
-                  <input 
-                    type="time" 
+                  <label className="block text-slate-800 font-semibold mb-1">Time</label>
+                  <input
+                    type="time"
                     value={scheduleData.scheduledTime}
                     onChange={(e) => setScheduleData({ ...scheduleData, scheduledTime: e.target.value })}
-                    className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                   />
                 </div>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-slate-800 font-bold mb-1.5">Venue</label>
-                  <input 
-                    type="text" 
-                    value={scheduleData.venue}
-                    onChange={(e) => setScheduleData({ ...scheduleData, venue: e.target.value })}
-                    placeholder="Main Sanctuary"
-                    className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-800 font-bold mb-1.5">Max Children Capacity</label>
-                  <input 
-                    type="number" 
-                    value={scheduleData.maxCapacity}
-                    onChange={(e) => setScheduleData({ ...scheduleData, maxCapacity: e.target.value })}
-                    placeholder="20"
-                    className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
-                  />
-                </div>
-              </div>
-
               <div>
-                <label className="block text-slate-800 font-bold mb-1.5">Officiating Pastor *</label>
-                <select 
+                <label className="block text-slate-800 font-semibold mb-1">Officiating Pastor *</label>
+                <select
                   value={scheduleData.officiatingPastor}
                   onChange={(e) => setScheduleData({ ...scheduleData, officiatingPastor: e.target.value })}
-                  className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none cursor-pointer"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                 >
-                  {pastorsList.map((pastor) => (
-                    <option key={pastor} value={pastor}>{pastor}</option>
+                  {pastorOptions.map((p) => (
+                    <option key={p} value={p}>{p}</option>
                   ))}
                 </select>
               </div>
-
-              <div>
-                <label className="block text-slate-800 font-bold mb-1.5">Notes or Instructions for Parents</label>
-                <textarea 
-                  rows={2}
-                  value={scheduleData.notes}
-                  onChange={(e) => setScheduleData({ ...scheduleData, notes: e.target.value })}
-                  placeholder="e.g. Rehearsal on Sabbath prior at 4 PM in room 3."
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
-                />
-              </div>
-
-              <div className="pt-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 border-t border-slate-100 mt-4">
-                <button 
-                  type="button" 
-                  onClick={() => setIsScheduleModalOpen(false)}
-                  className="px-5 py-2.5 sm:py-3 rounded-xl border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 transition cursor-pointer"
-                >
+              <div className="pt-3 flex justify-end gap-3 border-t border-slate-100">
+                <button type="button" onClick={() => setIsScheduleModalOpen(false)} className="px-4 py-2.5 rounded-xl border border-slate-300 font-semibold cursor-pointer">
                   Cancel
                 </button>
-                <button 
-                  type="submit" 
-                  disabled={isSubmitting}
-                  className="px-6 py-2.5 sm:py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl shadow-xs transition flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  {isSubmitting && <Loader2 size={16} className="animate-spin" />}
-                  <span>{isSubmitting ? 'Scheduling...' : 'Set Date'}</span>
+                <button type="submit" disabled={isSubmitting} className="px-5 py-2.5 bg-emerald-600 text-white font-semibold rounded-xl cursor-pointer">
+                  Set Date
                 </button>
               </div>
             </form>
@@ -1178,74 +1594,54 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
         </div>
       )}
 
-      {/* MODAL 3: QUICK EDIT DATE & OFFICIATING PASTOR (FOR SCHEDULED SERVICE TAB) */}
+      {/* MODAL: EDIT SCHEDULE DETAILS */}
       {editingSchedule && (
         <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="bg-slate-900 p-4 sm:p-6 flex items-center justify-between text-white shrink-0">
-              <div className="flex items-center gap-3">
-                <UserPlus size={22} className="text-emerald-400" />
-                <h3 className="font-bold text-base sm:text-lg">Set Service Date & Pastor</h3>
-              </div>
-              <button 
-                onClick={() => setEditingSchedule(null)} 
-                className="text-slate-400 hover:text-white transition cursor-pointer p-1.5 rounded-lg hover:bg-slate-800"
-              >
+          <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="bg-slate-900 p-5 flex items-center justify-between text-white">
+              <h3 className="font-bold text-base flex items-center gap-2">
+                <UserPlus size={20} className="text-emerald-400" />
+                Set Service Date & Pastor
+              </h3>
+              <button onClick={() => setEditingSchedule(null)} className="text-slate-400 hover:text-white cursor-pointer">
                 <X size={20} />
               </button>
             </div>
-
-            <form onSubmit={handleSaveScheduleDetails} className="p-4 sm:p-6 space-y-4 text-sm font-semibold overflow-y-auto flex-1">
-              <p className="text-xs text-slate-500 font-medium">
-                Updating details for: <span className="font-bold text-slate-800">{editingSchedule.title}</span>
-              </p>
-
+            <form onSubmit={handleSaveScheduleDetails} className="p-6 space-y-4 text-sm">
               <div>
-                <label className="block text-slate-800 font-bold mb-1.5">Scheduled Dedication Date *</label>
-                <input 
-                  type="date" 
+                <label className="block text-slate-800 font-semibold mb-1">Scheduled Date *</label>
+                <input
+                  type="date"
                   required
                   value={scheduleDetailForm.scheduledDate}
                   onChange={(e) => setScheduleDetailForm({ ...scheduleDetailForm, scheduledDate: e.target.value })}
-                  className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-emerald-500 transition"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                 />
               </div>
-
               <div>
-                <label className="block text-slate-800 font-bold mb-1.5">Officiating Pastor *</label>
-                <select 
+                <label className="block text-slate-800 font-semibold mb-1">Officiating Pastor *</label>
+                <select
                   value={scheduleDetailForm.officiatingPastor}
                   onChange={(e) => setScheduleDetailForm({ ...scheduleDetailForm, officiatingPastor: e.target.value })}
-                  className="w-full px-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none cursor-pointer"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                 >
-                  {pastorsList.map((pastor) => (
-                    <option key={pastor} value={pastor}>{pastor}</option>
+                  {pastorOptions.map((p) => (
+                    <option key={p} value={p}>{p}</option>
                   ))}
                 </select>
               </div>
-
-              <div className="pt-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 border-t border-slate-100 mt-4">
-                <button 
-                  type="button" 
-                  onClick={() => setEditingSchedule(null)}
-                  className="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 transition cursor-pointer"
-                >
+              <div className="pt-3 flex justify-end gap-3 border-t border-slate-100">
+                <button type="button" onClick={() => setEditingSchedule(null)} className="px-4 py-2.5 rounded-xl border border-slate-300 font-semibold cursor-pointer">
                   Cancel
                 </button>
-                <button 
-                  type="submit" 
-                  disabled={isSubmitting}
-                  className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl shadow-xs transition flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  {isSubmitting && <Loader2 size={16} className="animate-spin" />}
-                  <span>{isSubmitting ? 'Saving...' : 'Save Details'}</span>
+                <button type="submit" disabled={isSubmitting} className="px-5 py-2.5 bg-emerald-600 text-white font-semibold rounded-xl cursor-pointer">
+                  Save Details
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
-
     </div>
   );
 };

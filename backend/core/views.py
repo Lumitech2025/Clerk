@@ -356,6 +356,10 @@ class ChildDedicationViewSet(viewsets.ModelViewSet):
     """Child Dedications registry."""
     queryset = ChildDedication.objects.all().order_by('-created_at')
     serializer_class = ChildDedicationSerializer
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['status', 'gender', 'dedication_date']
+    search_fields = ['child_name', 'father_name', 'mother_name', 'officiating_pastor', 'phone']
+    ordering_fields = ['dedication_date', 'dob', 'child_name', 'created_at']
 
     def get_permissions(self):
         if self.action in ['create', 'list', 'retrieve']:
@@ -363,20 +367,29 @@ class ChildDedicationViewSet(viewsets.ModelViewSet):
         return [IsClerkOrPastorOrElder()]
 
     def get_queryset(self):
-        base_qs = ChildDedication.objects.all().order_by('-dedication_date', '-created_at')
+        base_qs = ChildDedication.objects.all().order_by(
+            F('dedication_date').desc(nulls_last=True),
+            '-created_at',
+        )
         search = self.request.query_params.get('search', None)
         status_param = self.request.query_params.get('status', None)
+        gender_param = self.request.query_params.get('gender', None)
 
         if search:
+            term = search.strip()
             base_qs = base_qs.filter(
-                Q(child_name__icontains=search) |
-                Q(father_name__icontains=search) |
-                Q(mother_name__icontains=search) |
-                Q(phone__icontains=search)
+                Q(child_name__icontains=term) |
+                Q(father_name__icontains=term) |
+                Q(mother_name__icontains=term) |
+                Q(officiating_pastor__icontains=term) |
+                Q(phone__icontains=term)
             )
 
         if status_param and status_param != 'All':
             base_qs = base_qs.filter(status=status_param)
+
+        if gender_param and gender_param != 'All':
+            base_qs = base_qs.filter(gender=gender_param)
 
         return base_qs
 
@@ -387,12 +400,73 @@ class ChildDedicationViewSet(viewsets.ModelViewSet):
         except Exception as e:
             logger.warning(f"Notification dispatch failed: {str(e)}")
 
+    @staticmethod
+    def _extract_phones(raw_phone):
+        if not raw_phone:
+            return []
+        # Extract candidate phone numbers from single or dual-parent strings (e.g. "0728.../0724...")
+        matches = re.findall(r'\+?\d[\d\s\-]{7,16}', str(raw_phone))
+        cleaned = []
+        for m in matches:
+            digits = re.sub(r'[^\d+]', '', m)
+            if len(re.sub(r'\D', '', digits)) >= 9 and digits not in cleaned:
+                cleaned.append(digits)
+        return cleaned
+
     @action(detail=True, methods=['post'], url_path='send-reminder', permission_classes=[IsClerkOrPastorOrElder])
     def send_reminder(self, request, pk=None):
         dedication = self.get_object()
-        send_dedication_certificate_reminder_notifications(dedication)
+        recipients = self._extract_phones(dedication.phone)
+        if not recipients:
+            return Response(
+                {"error": f"No valid parent phone number found for {dedication.child_name}."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            send_dedication_certificate_reminder_notifications(dedication)
+        except Exception as e:
+            logger.exception("Failed to send dedication certificate reminder")
+            return Response(
+                {"error": f"Failed to send reminder notification: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
         return Response({
-            "message": f"Reminder notifications dispatched to parents of {dedication.child_name}."
+            "message": f"Certificate collection reminder sent to {', '.join(recipients)} for {dedication.child_name}.",
+            "recipients": recipients,
+        }, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=['post'], url_path='bulk-send-reminders', permission_classes=[IsClerkOrPastorOrElder])
+    def bulk_send_reminders(self, request):
+        ids = request.data.get('ids')
+        qs = self.get_queryset().filter(status__in=['Certificate Ready', 'Pending Collection'])
+        if isinstance(ids, list) and ids:
+            qs = qs.filter(id__in=ids)
+
+        sent = []
+        skipped = []
+        failed = []
+
+        for dedication in qs:
+            recipients = self._extract_phones(dedication.phone)
+            if not recipients:
+                skipped.append({"id": dedication.id, "child_name": dedication.child_name, "reason": "Missing phone"})
+                continue
+            try:
+                send_dedication_certificate_reminder_notifications(dedication)
+                sent.append({"id": dedication.id, "child_name": dedication.child_name, "phones": recipients})
+            except Exception as e:
+                logger.warning(f"Bulk reminder failed for dedication {dedication.id}: {e}")
+                failed.append({"id": dedication.id, "child_name": dedication.child_name, "error": str(e)})
+
+        return Response({
+            "sent_count": len(sent),
+            "skipped_count": len(skipped),
+            "failed_count": len(failed),
+            "sent": sent,
+            "skipped": skipped,
+            "failed": failed,
         }, status=status.HTTP_200_OK)
 
 

@@ -179,6 +179,11 @@ def sync_baptism_to_membership(sender, instance, created, **kwargs):
         BaptismRecord.objects.filter(pk=instance.pk).update(member_profile=member)
 
 class ChildDedication(models.Model):
+    GENDER_CHOICES = [
+        ('Male', 'Male'),
+        ('Female', 'Female'),
+    ]
+
     STATUS_CHOICES = [
         ('Processing', 'Processing'),
         ('Certificate Ready', 'Certificate Ready'),
@@ -187,23 +192,24 @@ class ChildDedication(models.Model):
     ]
 
     child_name = models.CharField(_("Child's Full Name"), max_length=255)
-    father_name = models.CharField(_("Father's Name"), max_length=255)
-    mother_name = models.CharField(_("Mother's Name"), max_length=255)
-    dob = models.DateField(_("Date of Birth"))
-    phone = models.CharField(_("Parent Phone Number"), max_length=20)
+    gender = models.CharField(_("Gender"), max_length=10, choices=GENDER_CHOICES, blank=True, null=True)
+    dob = models.DateField(_("Date of Birth"), null=True, blank=True)
+    father_name = models.CharField(_("Father's Name"), max_length=255, blank=True, null=True)
+    mother_name = models.CharField(_("Mother's Name"), max_length=255, blank=True, null=True)
+    phone = models.CharField(_("Parent Phone Number"), max_length=120)
     email = models.EmailField(_("Parent Email Address"), max_length=254, blank=True, null=True)
-    
+
     # Scheduled Sabbath Date set by the Clerk or preferred by parent
-    dedication_date = models.DateField(_("Date of Dedication"))
+    dedication_date = models.DateField(_("Date of Dedication"), null=True, blank=True)
     officiating_pastor = models.CharField(_("Officiating Pastor"), max_length=255, blank=True, null=True)
-    
+
     status = models.CharField(
-        _("Status"), 
-        max_length=30, 
-        choices=STATUS_CHOICES, 
+        _("Status"),
+        max_length=30,
+        choices=STATUS_CHOICES,
         default='Processing'
     )
-    
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -213,7 +219,7 @@ class ChildDedication(models.Model):
         verbose_name_plural = _("Child Dedications")
 
     def __str__(self):
-        return f"{self.child_name} - Dedicated {self.dedication_date}"
+        return f"{self.child_name} - Dedicated {self.dedication_date or 'TBD'}"
 
 def upload_tor_path(instance, filename):
     return f"departments/tors/{filename}"
