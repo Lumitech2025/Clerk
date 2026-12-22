@@ -238,9 +238,12 @@ const ChildDedications = ({ currentUserRole = 'Church Clerk' }) => {
     fetchAllData();
   }, [fetchAllData]);
 
+  const normalizedRole = String(currentUserRole || '').trim().toLowerCase();
   const canManageRecords =
-    !currentUserRole ||
-    ['Church clerk', 'Church Clerk', 'Pastor', 'Elder', 'Admin'].includes(currentUserRole);
+    !normalizedRole ||
+    ['church clerk', 'clerk', 'pastor', 'elder', 'admin', 'administrator', 'superuser'].includes(
+      normalizedRole
+    );
 
   // Dynamic filter options
   const pastorOptions = useMemo(() => {
