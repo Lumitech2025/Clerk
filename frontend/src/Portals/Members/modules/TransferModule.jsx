@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { FaExchangeAlt, FaTimes, FaCheckCircle, FaSearch, FaCheck, FaInfoCircle, FaExclamationTriangle } from 'react-icons/fa';
 
-const API_BASE_URL = 'http://localhost:8000/api/v1/transfers';
+const API_BASE_URL = `${import.meta.env.VITE_API_URL || '/api/v1'}/transfers`;
 
 
 const TransferModule = ({ onClose }) => {

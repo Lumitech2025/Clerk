@@ -564,13 +564,13 @@ const ClerkDashboard = () => {
                     iconBg="bg-emerald-500/10 text-emerald-600"
                   />
 
-                  <div className="bg-white px-3.5 sm:px-5 py-3.5 sm:py-5 min-h-[96px] sm:min-h-[130px] rounded-2xl border border-slate-200/90 shadow-xs flex items-center justify-between gap-2 min-w-0">
+                  <div className="bg-white px-3.5 sm:px-5 py-3.5 sm:py-5 min-h-[96px] sm:min-h-[130px] rounded-2xl border border-slate-200/90 shadow-xs flex items-start sm:items-center justify-between gap-2 min-w-0">
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1.5">
-                        <p className="text-[10px] sm:text-xs font-black uppercase text-slate-700 tracking-wider leading-tight truncate">
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-1.5">
+                        <p className="text-[10px] sm:text-xs font-black uppercase text-slate-700 tracking-wider leading-tight">
                           {selectedYear} BAPTISMS
                         </p>
-                        <div className="relative flex items-center shrink-0">
+                        <div className="relative inline-flex items-center self-start sm:self-auto shrink-0">
                           <select
                             aria-label="Select baptism year"
                             value={selectedYear}
@@ -586,7 +586,7 @@ const ClerkDashboard = () => {
                           <FaChevronDown className="w-2 h-2 text-slate-600 absolute right-1.5 pointer-events-none" />
                         </div>
                       </div>
-                      <h3 className="text-xl sm:text-3xl lg:text-4xl font-black text-slate-900 mt-1 sm:mt-1.5 tracking-tight truncate">
+                      <h3 className="text-xl sm:text-3xl lg:text-4xl font-black text-slate-900 mt-1.5 tracking-tight truncate">
                         {loading ? '...' : kpiStats.baptismsForYear.toLocaleString()}
                       </h3>
                     </div>

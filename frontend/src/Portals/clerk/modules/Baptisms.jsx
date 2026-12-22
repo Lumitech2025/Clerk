@@ -25,18 +25,18 @@ import {
 import API from '../../../api/api';
 
 const KpiCard = ({ title, value, icon: Icon, accentBar, valueColor, iconBg }) => (
-  <div className="relative bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden flex items-center justify-between gap-3 min-w-0">
+  <div className="relative bg-white p-3 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden flex items-start sm:items-center justify-between gap-2 sm:gap-3 min-w-0">
     <div className={`absolute inset-x-0 top-0 h-1 ${accentBar}`} />
-    <div className="min-w-0">
-      <p className="text-xs font-semibold text-slate-500 leading-tight truncate">
+    <div className="min-w-0 flex-1">
+      <p className="text-[11px] sm:text-xs font-semibold text-slate-500 leading-snug break-words">
         {title}
       </p>
       <h3 className={`text-2xl sm:text-3xl font-bold ${valueColor} mt-1.5 tracking-tight truncate`}>
         {value}
       </h3>
     </div>
-    <div className={`p-3 rounded-xl shrink-0 ${iconBg}`}>
-      <Icon className="w-5 h-5" />
+    <div className={`p-2 sm:p-3 rounded-xl shrink-0 ${iconBg}`}>
+      <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
     </div>
   </div>
 );
