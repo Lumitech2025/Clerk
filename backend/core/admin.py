@@ -13,12 +13,15 @@ from .models import (
     MeetingAttendance,
     AttendanceSheetUpload,
     AbsenceApology,
+    TransferRequest,
     WeddingNotification,
     HolyCommunion,
     Event,
     DepartmentalEvent,
     DepartmentalMeeting,
-    DepartmentalMeetingAttendance
+    DepartmentalMeetingAttendance,
+    PrayerCell,
+   
 )
 
 # ==========================================
@@ -183,17 +186,17 @@ class BulletinAdmin(admin.ModelAdmin):
     list_display = (
         'sabbath_date',
         'title',
+        'thumbnail',
         'file_size',
-        'uploaded_by',
         'upload_date',
         'whatsapp_sent',
     )
     list_filter = ('sabbath_date', 'whatsapp_sent', 'upload_date')
     search_fields = ('title', 'sabbath_date')
-    readonly_fields = ('file_size', 'uploaded_by', 'upload_date', 'whatsapp_sent_at')
+    readonly_fields = ('file_size', 'upload_date', 'whatsapp_sent_at')
 
     def save_model(self, request, obj, form, change):
-        if not change or not obj.uploaded_by:
+        if not change and not obj.uploaded_by and request.user.is_authenticated:
             obj.uploaded_by = request.user
         super().save_model(request, obj, form, change)
 
@@ -569,3 +572,29 @@ try:
     admin.site.unregister(AttendanceSheetUpload)
 except admin.sites.NotRegistered:
     pass
+
+
+@admin.register(PrayerCell)
+class PrayerCellAdmin(admin.ModelAdmin):
+    list_display = (
+        'name',
+        'zone',
+        'leader',
+        'phone_number',
+        'elder_in_charge',
+        'pastor_in_charge',
+        'is_active',
+        'updated_at',
+    )
+    list_filter = ('zone', 'pastor_in_charge', 'is_active')
+    search_fields = ('name', 'leader', 'phone_number', 'elder_in_charge')
+    list_editable = ('zone', 'pastor_in_charge', 'is_active')
+    ordering = ('zone', 'name')
+    readonly_fields = ('created_by', 'updated_by', 'created_at', 'updated_at')
+
+    def save_model(self, request, obj, form, change):
+        if not change and not obj.created_by and request.user.is_authenticated:
+            obj.created_by = request.user
+        if request.user.is_authenticated:
+            obj.updated_by = request.user
+        super().save_model(request, obj, form, change)

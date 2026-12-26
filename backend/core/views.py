@@ -28,7 +28,7 @@ from .models import (
     WeddingNotification, Department, DepartmentRole, ChurchWorker, DepartmentalReport,
     Bulletin, Meeting, MeetingAttendance, AttendanceSheetUpload,
     AbsenceApology, HolyCommunion, Event, DepartmentalEvent, 
-    DepartmentalMeetingAttendance, DepartmentalMeeting, TransferRequest
+    DepartmentalMeetingAttendance, DepartmentalMeeting, TransferRequest,PrayerCell
 )
 
 # --- SERIALIZERS ---
@@ -39,7 +39,7 @@ from .serializers import (
     MeetingSerializer, MeetingAttendanceSerializer, AttendanceSheetUploadSerializer, 
     AbsenceApologySerializer, DashboardAnalyticsSerializer, HolyCommunionSerializer, 
     EventSerializer, DepartmentalEventSerializer, DepartmentalMeetingAttendanceSerializer, 
-    DepartmentalMeetingSerializer, TransferRequestSerializer
+    DepartmentalMeetingSerializer, TransferRequestSerializer, PrayerCellSerializer
 )
 
 # --- CENTRALIZED PERMISSIONS ---
@@ -603,13 +603,31 @@ class DepartmentalReportViewSet(viewsets.ModelViewSet):
 
 
 class BulletinViewSet(viewsets.ModelViewSet):
-    """Weekly Sabbath bulletins with Google Drive archive."""
+    """Weekly Sabbath bulletins with thumbnail covers and Google Drive archive."""
     queryset = Bulletin.objects.all().order_by('-sabbath_date')
     serializer_class = BulletinSerializer
     permission_classes = [IsCommunicationOrClerk]
+    parser_classes = (MultiPartParser, FormParser, JSONParser)
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['sabbath_date', 'whatsapp_sent']
+    search_fields = ['title', 'sabbath_date']
+    ordering_fields = ['sabbath_date', 'upload_date']
+
+    def get_permissions(self):
+        if self.action in ['list', 'retrieve']:
+            return [AllowAny()]
+        return [IsCommunicationOrClerk()]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        year = self.request.query_params.get('year')
+        if year:
+            qs = qs.filter(sabbath_date__year=year)
+        return qs
 
     def perform_create(self, serializer):
-        bulletin = serializer.save(uploaded_by=self.request.user)
+        user = self.request.user if self.request.user.is_authenticated else None
+        bulletin = serializer.save(uploaded_by=user)
         if bulletin.file:
             try:
                 drive_service = GoogleDriveSyncService()
@@ -625,17 +643,16 @@ class BulletinViewSet(viewsets.ModelViewSet):
 
         message = (
             f"*NEWLIFE SDA CHURCH - WEEKLY BULLETIN*\n"
-            f"📅 *Sabbath Date:* {formatted_date}\n"
-            f"📖 *Title:* {bulletin.title}\n\n"
-            f"Greetings saints! Please find the official church bulletin for this Sabbath attached below or download it directly using the link:\n"
-            f"🔗 {file_url}\n\n"
-            f"Blessed Sabbath! ✨"
+            f"*Sabbath Date:* {formatted_date}\n"
+            f"*Title:* {bulletin.title}\n\n"
+            f"Greetings saints! Download this Sabbath's bulletin here:\n"
+            f"{file_url}"
         )
 
         return Response({
             'bulletin_id': bulletin.id,
             'message': message,
-            'file_url': file_url
+            'file_url': file_url,
         })
 
     @action(detail=True, methods=['post'])
@@ -643,8 +660,11 @@ class BulletinViewSet(viewsets.ModelViewSet):
         bulletin = self.get_object()
         bulletin.whatsapp_sent = True
         bulletin.whatsapp_sent_at = timezone.now()
-        bulletin.save()
-        return Response({'status': 'marked as sent', 'whatsapp_sent_at': bulletin.whatsapp_sent_at})
+        bulletin.save(update_fields=['whatsapp_sent', 'whatsapp_sent_at'])
+        return Response({
+            'status': 'marked as sent',
+            'whatsapp_sent_at': bulletin.whatsapp_sent_at,
+        })
 
 
 class MeetingViewSet(viewsets.ModelViewSet):
@@ -1148,3 +1168,46 @@ class TransferRequestViewSet(viewsets.ModelViewSet):
         
         serializer = self.get_serializer(requests, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+class PrayerCellViewSet(viewsets.ModelViewSet):
+    queryset = PrayerCell.objects.filter(is_active=True).order_by('zone', 'name')
+    serializer_class = PrayerCellSerializer
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['zone', 'pastor_in_charge', 'is_active']
+    search_fields = ['name', 'leader', 'elder_in_charge', 'phone_number']
+    ordering_fields = ['name', 'zone', 'created_at']
+
+    def get_permissions(self):
+        # Public directory reads + optional public join submission
+        if self.action in ['list', 'retrieve', 'join']:
+            return [permissions.AllowAny()]
+        return [permissions.IsAuthenticated(), IsLeadershipReadOnlyOrClerkWrite()]
+
+    @action(detail=True, methods=['post'], url_path='join', permission_classes=[permissions.AllowAny])
+    def join(self, request, pk=None):
+        cell = self.get_object()
+        # Save to a PrayerCellJoinRequest model if you have one, or validate & log
+        return Response(
+            {'detail': f'Join request received for {cell.name}.'},
+            status=status.HTTP_201_CREATED,
+        )
+
+    def get_queryset(self):
+        qs = PrayerCell.objects.all().order_by('zone', 'name')
+        include_inactive = str(self.request.query_params.get('include_inactive', '')).lower() == 'true'
+        if not include_inactive and 'is_active' not in self.request.query_params:
+            qs = qs.filter(is_active=True)
+
+        zone = self.request.query_params.get('zone')
+        if zone:
+            qs = qs.filter(zone__iexact=zone.strip())
+        return qs
+
+    def perform_create(self, serializer):
+        user = self.request.user if self.request.user.is_authenticated else None
+        serializer.save(created_by=user, updated_by=user)
+
+    def perform_update(self, serializer):
+        user = self.request.user if self.request.user.is_authenticated else None
+        serializer.save(updated_by=user)

@@ -12,6 +12,7 @@ import MembershipRecords from './modules/MembershipRecords';
 import WeddingsAndNotifications from './modules/WeddingsAndNotifications';
 import HolyCommunion from './modules/HolyCommunion';
 import Events from './modules/Events';
+import PrayerCell from './modules/prayercell';
 
 import {
   FaUsers,
@@ -430,7 +431,6 @@ const ClerkDashboard = () => {
     return buildCumulativeGrowthSeries(allMembersCache);
   }, [allMembersCache]);
 
-  // Dynamic monthly Baptisms & Transfers aggregated from member-records/ by last_move_date & joining_method
   const movementChartData = useMemo(() => {
     const baptismsByMonth = Array(12).fill(0);
     const transfersByMonth = Array(12).fill(0);
@@ -498,7 +498,7 @@ const ClerkDashboard = () => {
     { id: 1, title: 'Membership', date: 'Quarter 3, 2026', type: 'VIEW REGISTER', targetTab: 'membership' },
     { id: 2, title: 'Board & Church Business Minutes', date: 'Latest - July 2026', type: 'VIEW MINUTES', targetTab: 'meetings' },
     { id: 3, title: 'Baptisms', date: `YTD ${selectedYear}`, type: 'VIEW BAPTISMS', targetTab: 'baptisms' },
-    { id: 4, title: 'Transfers', date: 'Active Transfers', type: 'VIEW TRANSFERS', targetTab: 'membership' }
+    { id: 4, title: 'Prayer Cells', date: 'Zones A, B & C', type: 'VIEW CELLS', targetTab: 'prayer-cells' }
   ];
 
   return (
@@ -810,13 +810,13 @@ const ClerkDashboard = () => {
                     </div>
                   </div>
 
-                  {/* CHART 2 (RIGHT): Live Baptisms / Transfers by last_move_date & joining_method */}
+                  {/* CHART 2 (RIGHT) */}
                   <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col h-full">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4 shrink-0">
                       <div>
                         <div className="flex items-center gap-2">
                           <h2 className="text-base font-extrabold text-slate-900 tracking-tight">
-                            {movementMode === 'Baptisms' ? 'Baptisms Overview'  : 'Transfers Overview'}
+                            {movementMode === 'Baptisms' ? 'Baptisms Overview' : 'Transfers Overview'}
                           </h2>
                           <span
                             className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
@@ -828,7 +828,6 @@ const ClerkDashboard = () => {
                             {movementYearTotal.toLocaleString()} in {movementYear}
                           </span>
                         </div>
-                        
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-auto">
@@ -996,6 +995,7 @@ const ClerkDashboard = () => {
           {activeTab === 'communication' && <Communication currentUserRole={currentUserRole} />}
           {activeTab === 'holycommunion' && <HolyCommunion currentUserRole={currentUserRole} />}
           {activeTab === 'events' && <Events currentUserRole={currentUserRole} />}
+          {activeTab === 'prayer-cells' && <PrayerCell currentUserRole={currentUserRole} />}
 
         </main>
       </div>

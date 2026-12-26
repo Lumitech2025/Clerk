@@ -1,6 +1,7 @@
 import axios from 'axios';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
+const PUBLIC_PATHS = ['/', '/bulletins', '/events', '/prayer-cells'];
 
 const API = axios.create({
   baseURL: API_BASE_URL,
@@ -34,12 +35,20 @@ const processQueue = (error, token = null) => {
   failedQueue = [];
 };
 
-// 1. Request Interceptor: Attach In-Memory Access Token
+// 1. Request Interceptor: Attach In-Memory Access Token & let FormData set multipart boundary
 API.interceptors.request.use(
   (config) => {
     if (memoryAccessToken) {
       config.headers.Authorization = `Bearer ${memoryAccessToken}`;
     }
+
+    if (config.data instanceof FormData) {
+      delete config.headers['Content-Type'];
+      if (config.headers.common) {
+        delete config.headers.common['Content-Type'];
+      }
+    }
+
     return config;
   },
   (error) => Promise.reject(error)
@@ -89,7 +98,11 @@ API.interceptors.response.use(
       } catch (refreshError) {
         processQueue(refreshError, null);
         setAuthToken(null);
-        if (window.location.pathname !== '/login') {
+        const currentPath = window.location.pathname;
+        const isPublicRoute = PUBLIC_PATHS.some((p) =>
+          p === '/' ? currentPath === '/' : currentPath.startsWith(p)
+        );
+        if (!isPublicRoute && currentPath !== '/login') {
           window.location.href = '/login';
         }
         return Promise.reject(refreshError);

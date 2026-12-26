@@ -4,7 +4,7 @@ from .views import (
     AbsenceApologyViewSet, BaptismViewSet, ChildDedicationViewSet, 
     DepartmentViewSet, ChurchWorkerViewSet, DepartmentalReportViewSet, BulletinViewSet, 
     MeetingViewSet, MeetingAttendanceViewSet, AttendanceSheetUploadViewSet, 
-    MemberRecordViewSet, DashboardAnalyticsViewSet, WeddingNotificationViewSet, HolyCommunionViewSet, EventViewSet, DepartmentalEventViewSet, 
+    MemberRecordViewSet, DashboardAnalyticsViewSet, PrayerCellViewSet, WeddingNotificationViewSet, HolyCommunionViewSet, EventViewSet, DepartmentalEventViewSet, 
     DepartmentalMeetingAttendanceViewSet, DepartmentalMeetingViewSet, TransferRequestViewSet
 )
 
@@ -28,6 +28,7 @@ router.register(r'departmental-events', DepartmentalEventViewSet, basename='depa
 router.register(r'departmental-meetings', DepartmentalMeetingViewSet, basename='departmental-meeting')
 router.register(r'departmental-meeting-attendances', DepartmentalMeetingAttendanceViewSet, basename='departmental-meeting-attendance')
 router.register(r'transfers', TransferRequestViewSet, basename='transfer-request')
+router.register(r'prayer-cells', PrayerCellViewSet, basename='prayer-cell')
 
 urlpatterns = [
     path('', include(router.urls)),

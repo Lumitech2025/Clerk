@@ -1,89 +1,43 @@
 import React from 'react';
-import { 
-  LayoutGrid, 
-  Users, 
+import {
+  LayoutGrid,
+  Users,
   ShieldCheck,
-  Droplets, 
-  Baby, 
-  ClipboardList, 
-  Building2, 
+  Droplets,
+  Baby,
+  ClipboardList,
+  Building2,
   Megaphone,
   FileBarChart,
   Heart,
+  MapPin,
   LogOut,
   Church,
   X
 } from 'lucide-react';
 
-const ClerkSidebar = ({ 
-  activeTab, 
-  setActiveTab, 
-  onLogout, 
+const ClerkSidebar = ({
+  activeTab,
+  setActiveTab,
+  onLogout,
   userRole = 'Church Clerk',
   mobileOpen = false,
   setMobileOpen = () => {}
 }) => {
   const menuItems = [
-    { 
-      id: 'analytics', 
-      label: 'Home', 
-      icon: <LayoutGrid size={20} />
-    },
-    { 
-      id: 'admin-users', 
-      label: 'Admin Users', 
-      icon: <ShieldCheck size={20} />
-    },
-    { 
-      id: 'membership', 
-      label: 'Member Records', 
-      icon: <Users size={20} />
-    },
-    { 
-      id: 'baptisms', 
-      label: 'Baptisms', 
-      icon: <Droplets size={20} />
-    },
-    { 
-      id: 'events', 
-      label: 'Upcoming Events', 
-      icon: <ClipboardList size={20} />
-    },
-    { 
-      id: 'holycommunion', 
-      label: 'Holy Communion', 
-      icon: <Droplets size={20} />
-    },
-    { 
-      id: 'dedications', 
-      label: 'Child Dedications', 
-      icon: <Baby size={20} />
-    },
-    { 
-      id: 'meetings', 
-      label: 'Meetings Records', 
-      icon: <ClipboardList size={20} />
-    },
-    { 
-      id: 'departments', 
-      label: 'Departments & TORs', 
-      icon: <Building2 size={20} />
-    },
-    { 
-      id: 'communication', 
-      label: 'Communication Hub', 
-      icon: <Megaphone size={20} />
-    },
-    { 
-      id: 'weddings', 
-      label: 'Weddings & Notifs', 
-      icon: <Heart size={20} />
-    },
-    { 
-      id: 'conference-reports', 
-      label: 'Conference Reports', 
-      icon: <FileBarChart size={20} />
-    }
+    { id: 'analytics', label: 'Home', icon: <LayoutGrid size={20} /> },
+    { id: 'admin-users', label: 'Admin Users', icon: <ShieldCheck size={20} /> },
+    { id: 'membership', label: 'Member Records', icon: <Users size={20} /> },
+    { id: 'baptisms', label: 'Baptisms', icon: <Droplets size={20} /> },
+    { id: 'events', label: 'Upcoming Events', icon: <ClipboardList size={20} /> },
+    { id: 'holycommunion', label: 'Holy Communion', icon: <Droplets size={20} /> },
+    { id: 'dedications', label: 'Child Dedications', icon: <Baby size={20} /> },
+    { id: 'meetings', label: 'Meetings Records', icon: <ClipboardList size={20} /> },
+    { id: 'departments', label: 'Departments & TORs', icon: <Building2 size={20} /> },
+    { id: 'communication', label: 'Communication Hub', icon: <Megaphone size={20} /> },
+    { id: 'weddings', label: 'Weddings & Notifs', icon: <Heart size={20} /> },
+    { id: 'conference-reports', label: 'Conference Reports', icon: <FileBarChart size={20} /> },
+    { id: 'prayer-cells', label: 'Prayer Cells', icon: <MapPin size={20} /> }
   ];
 
   const handleSelect = (id) => {
@@ -97,7 +51,6 @@ const ClerkSidebar = ({
         mobileOpen ? 'translate-x-0' : '-translate-x-full'
       }`}
     >
-      
       {/* 1. Header Section */}
       <div className="flex items-center justify-between gap-2 px-1 sm:px-2 pt-1 pb-4 border-b border-slate-800/60 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
@@ -133,8 +86,8 @@ const ClerkSidebar = ({
               key={item.id}
               onClick={() => handleSelect(item.id)}
               className={`w-full flex items-center justify-between px-3.5 sm:px-4 py-2.5 rounded-2xl transition-all duration-200 cursor-pointer ${
-                isActive 
-                  ? 'bg-emerald-500 text-slate-950 font-black shadow-lg shadow-emerald-500/25 lg:scale-[1.02]' 
+                isActive
+                  ? 'bg-emerald-500 text-slate-950 font-black shadow-lg shadow-emerald-500/25 lg:scale-[1.02]'
                   : 'text-slate-300 hover:bg-slate-900/80 hover:text-white font-black'
               }`}
             >
@@ -153,7 +106,7 @@ const ClerkSidebar = ({
 
       {/* 3. Footer / Logout Section */}
       <div className="pt-2 border-t border-slate-800/80 shrink-0">
-        <button 
+        <button
           onClick={onLogout}
           className="w-full flex items-center justify-center gap-3 px-5 py-3 sm:py-3.5 rounded-2xl text-rose-400 bg-rose-500/10 hover:bg-rose-500 hover:text-white font-black text-sm uppercase tracking-wider transition-all duration-200 border border-rose-500/20 cursor-pointer shadow-sm"
         >
@@ -161,7 +114,6 @@ const ClerkSidebar = ({
           <span>Log Out</span>
         </button>
       </div>
-
     </aside>
   );
 };

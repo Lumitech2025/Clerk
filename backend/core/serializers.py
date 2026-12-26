@@ -4,7 +4,7 @@ from .models import (
     Event, HolyCommunion, WeddingNotification, BaptismRecord, ChildDedication,
     Department, DepartmentRole, ChurchWorker, DepartmentalReport, Bulletin, 
     Meeting, MeetingAttendance, AttendanceSheetUpload, AbsenceApology, MemberRecord, DepartmentalEvent,
-    DepartmentalMeeting, DepartmentalMeetingAttendance, TransferRequest, TransferDirection, TransferStage
+    DepartmentalMeeting, DepartmentalMeetingAttendance, TransferRequest, TransferDirection, TransferStage, PrayerCell
 
 )
 
@@ -206,33 +206,49 @@ class DepartmentalReportSerializer(serializers.ModelSerializer):
 
 
 class BulletinSerializer(serializers.ModelSerializer):
-    uploaded_by_name = serializers.ReadOnlyField(source='uploaded_by.get_full_name')
+    file_name = serializers.SerializerMethodField()
     file_url = serializers.SerializerMethodField()
+    thumbnail_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Bulletin
         fields = [
-            'id', 
-            'sabbath_date', 
-            'title', 
-            'file', 
-            'file_url', 
-            'file_size', 
-            'uploaded_by', 
-            'uploaded_by_name', 
-            'upload_date', 
-            'whatsapp_sent', 
-            'whatsapp_sent_at'
+            'id',
+            'sabbath_date',
+            'title',
+            'thumbnail',
+            'thumbnail_url',
+            'file',
+            'file_url',
+            'file_name',
+            'file_size',
+            'upload_date',
+            'whatsapp_sent',
+            'whatsapp_sent_at',
         ]
-        read_only_fields = ['file_size', 'uploaded_by', 'upload_date', 'whatsapp_sent', 'whatsapp_sent_at']
+        read_only_fields = [
+            'file_size',
+            'upload_date',
+            'whatsapp_sent',
+            'whatsapp_sent_at',
+        ]
+
+    def get_file_name(self, obj):
+        if obj.file and getattr(obj.file, 'name', None):
+            return obj.file.name.split('/')[-1]
+        return None
+
+    def _build_media_url(self, field_file):
+        if not field_file or not getattr(field_file, 'url', None):
+            return None
+        request = self.context.get('request')
+        return request.build_absolute_uri(field_file.url) if request else field_file.url
 
     def get_file_url(self, obj):
-        request = self.context.get('request')
-        if obj.file and hasattr(obj.file, 'url'):
-            if request is not None:
-                return request.build_absolute_uri(obj.file.url)
-            return obj.file.url
-        return None
+        return self._build_media_url(obj.file)
+
+    def get_thumbnail_url(self, obj):
+        return self._build_media_url(obj.thumbnail)
 
 
 class MeetingAttendanceSerializer(serializers.ModelSerializer):
@@ -582,3 +598,31 @@ class TransferRequestSerializer(serializers.ModelSerializer):
             return stages.index(obj.stage)
         except ValueError:
             return 0
+
+
+class PrayerCellSerializer(serializers.ModelSerializer):
+    zone_display = serializers.CharField(source='get_zone_display', read_only=True)
+    pastor_in_charge_display = serializers.CharField(
+        source='get_pastor_in_charge_display',
+        read_only=True,
+    )
+
+    class Meta:
+        model = PrayerCell
+        fields = [
+            'id',
+            'name',
+            'leader',
+            'phone_number',
+            'elder_in_charge',
+            'zone',
+            'zone_display',
+            'pastor_in_charge',
+            'pastor_in_charge_display',
+            'is_active',
+            'created_by',
+            'updated_by',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = ['id', 'created_by', 'updated_by', 'created_at', 'updated_at']

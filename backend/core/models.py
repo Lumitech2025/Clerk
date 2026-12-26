@@ -316,9 +316,15 @@ class Bulletin(models.Model):
         help_text="The Sabbath date for this bulletin"
     )
     title = models.CharField(
-        max_length=255, 
-        blank=True, 
+        max_length=255,
+        blank=True,
         help_text="Optional custom title (e.g. Sabbath Bulletin - July 25, 2026)"
+    )
+    thumbnail = models.ImageField(
+        upload_to='bulletins/thumbnails/%Y/%m/',
+        blank=True,
+        null=True,
+        help_text="Cover thumbnail image for bulletin cards"
     )
     file = models.FileField(
         upload_to='bulletins/%Y/%m/',
@@ -326,13 +332,14 @@ class Bulletin(models.Model):
     )
     file_size = models.CharField(max_length=50, blank=True, null=True)
     uploaded_by = models.ForeignKey(
-        User, 
-        on_delete=models.SET_NULL, 
-        null=True, 
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name='uploaded_bulletins'
     )
     upload_date = models.DateTimeField(auto_now_add=True)
-    
+
     # Broadcast Metadata
     whatsapp_sent = models.BooleanField(default=False)
     whatsapp_sent_at = models.DateTimeField(null=True, blank=True)
@@ -346,13 +353,13 @@ class Bulletin(models.Model):
         return f"Bulletin for {self.sabbath_date} - {self.title or 'Weekly Bulletin'}"
 
     def save(self, *args, **kwargs):
-        if self.file and not self.file_size:
+        if self.file and hasattr(self.file, 'size') and not self.file_size:
             size_mb = self.file.size / (1024 * 1024)
             self.file_size = f"{size_mb:.1f} MB"
-        
+
         if not self.title and self.sabbath_date:
             self.title = f"Sabbath Bulletin - {self.sabbath_date.strftime('%B %d, %Y')}"
-            
+
         super().save(*args, **kwargs)
 
 
@@ -962,3 +969,67 @@ class TransferRequest(models.Model):
 
     def __str__(self):
         return f"{self.full_name} ({self.transfer_type}) - {self.stage}"
+
+
+
+from django.conf import settings
+from django.db import models
+
+class PrayerCell(models.Model):
+    class Zone(models.TextChoices):
+        A = 'A', 'Zone A'
+        B = 'B', 'Zone B'
+        C = 'C', 'Zone C'
+
+    class PastorInCharge(models.TextChoices):
+        GERALD_MOCHOGE = 'gerald_mochoge', 'Gerald Mochoge'
+        ELVIS_OTIENO = 'elvis_otieno', 'Elvis Otieno'
+        POLYCARP_NYANGAU = 'polycarp_nyangau', 'Polycarp Nyangau'
+
+    ZONE_DEFAULT_PASTORS = {
+        Zone.A: PastorInCharge.GERALD_MOCHOGE,
+        Zone.B: PastorInCharge.ELVIS_OTIENO,
+        Zone.C: PastorInCharge.POLYCARP_NYANGAU,
+    }
+
+    name = models.CharField(max_length=150, unique=True)
+    leader = models.CharField(max_length=120)
+    phone_number = models.CharField(max_length=30)
+    elder_in_charge = models.CharField(max_length=120)
+    zone = models.CharField(max_length=1, choices=Zone.choices, db_index=True)
+    pastor_in_charge = models.CharField(
+        max_length=40,
+        choices=PastorInCharge.choices,
+        db_index=True,
+    )
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_prayer_cells',
+    )
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='updated_prayer_cells',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['zone', 'name']
+        indexes = [
+            models.Index(fields=['zone', 'pastor_in_charge']),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self.pastor_in_charge and self.zone in self.ZONE_DEFAULT_PASTORS:
+            self.pastor_in_charge = self.ZONE_DEFAULT_PASTORS[self.zone]
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.name} (Zone {self.zone})"
